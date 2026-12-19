@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>GlassZip</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body class="solid">
+    <header id="bar">
+      <button id="brand" title="返回首页">
+        <img src="data:image/png;base64,LOGO_PNG" alt="" /><span>GlassZip</span>
+      </button>
+      <div class="spacer"></div>
+      <button id="settings" title="设置" class="flat"><i data-i="settings"></i>设置</button>
+      <div class="divider"></div>
+      <button data-win="min" title="最小化"><i data-i="min"></i></button
+      ><button data-win="max" title="最大化或还原"><i data-i="max"></i></button
+      ><button data-win="close" title="关闭"><i data-i="close"></i></button>
+    </header>
+    <main>
+      <section id="home">
+        <div class="hero glass">
+          <div class="art"><!--FOLDER--></div>
+          <div class="intro">
+            <h1>拖放文件到这里</h1>
+            <p>拖入压缩包浏览内容，或拖入文件和文件夹进行压缩</p>
+            <div class="buttons">
+              <button id="open" class="primary large"><i data-i="folder"></i>打开压缩包</button
+              ><button id="create" class="large"><i data-i="plus"></i>新建压缩包</button>
+            </div>
+          </div>
+        </div>
+        <div class="section-title">
+          <h2><i data-i="clock"></i>最近打开</h2>
+          <button class="flat" id="clear">清空记录</button>
+        </div>
+        <div class="glass recent" id="recent"></div>
+      </section>
+      <section id="browser" hidden>
+        <div class="topline">
+          <button id="homeBtn" class="icon" title="返回首页"><i data-i="home"></i></button>
+          <h2 id="archiveName"></h2>
+          <span class="spacer"></span><button id="smart"><i data-i="spark"></i>智能解压</button
+          ><button id="extract" class="primary"><i data-i="extract"></i>解压到…</button>
+        </div>
+        <div class="glass explorer">
+          <div class="tools">
+            <button class="flat icon" id="up" title="上一级"><i data-i="up"></i></button>
+            <div id="crumb"></div>
+            <label class="search"
+              ><i data-i="search"></i><input id="query" placeholder="搜索包内文件" type="search"
+            /></label>
+            <div class="view-switch" role="group" aria-label="视图">
+              <input type="checkbox" id="gridView" hidden />
+              <button id="viewList" class="flat icon" title="列表视图" aria-label="列表视图"><i data-i="list"></i></button>
+              <button id="viewGrid" class="flat icon" title="网格视图 · 显示图片缩略图" aria-label="网格视图"><i data-i="grid"></i></button>
+            </div>
+          </div>
+          <div class="row head">
+            <input id="all" type="checkbox" title="全选" /><button data-sort="name">名称</button
+            ><button data-sort="size">大小</button><button data-sort="method">压缩方式</button
+            ><button data-sort="modified">修改时间</button>
+          </div>
+          <div id="rows" tabindex="0" aria-label="包内文件"></div>
+          <div class="browser-status">
+            <div id="stats"></div>
+            <div id="gridZoom" hidden title="缩略图大小 · Ctrl + 滚轮">
+              <button class="flat icon" id="smaller" title="缩小缩略图"><i data-i="min"></i></button>
+              <input id="tileSize" type="range" min="72" max="264" step="12" aria-label="缩略图大小" />
+              <button class="flat icon" id="larger" title="放大缩略图"><i data-i="plus"></i></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span id="engine"></span><span class="spacer"></span><span id="glassLabel"></span><b></b
+      ><span>vAPP_VERSION</span>
+    </footer>
+
+    <div id="overlay" hidden>
+      <div class="panel" id="pack" hidden>
+        <div class="title">
+          <h2><i data-i="archive"></i>添加到压缩包</h2>
+          <button class="flat icon dismiss"><i data-i="close"></i></button>
+        </div>
+        <div class="pad">
+          <div class="line">
+            <strong id="sourceTitle">待压缩项目</strong><span class="spacer"></span
+            ><button id="files" class="small"><i data-i="plus"></i>文件</button
+            ><button id="dir" class="small"><i data-i="folder"></i>文件夹</button>
+          </div>
+          <div id="sources"></div>
+          <label for="output">保存位置</label>
+          <div class="line">
+            <input type="text" id="output" placeholder="选择压缩包路径" /><button
+              id="browse"
+              class="icon"
+              title="浏览"
+            >
+              <i data-i="folder"></i>
+            </button>
+          </div>
+          <div class="grid3">
+            <label
+              >压缩格式<select id="format">
+                <option value="7z">7z</option>
+                <option value="zip">ZIP</option>
+              </select></label
+            >
+            <label>压缩方式<select id="method"></select></label>
+            <label
+              >压缩级别<select id="level">
+                <option value="1">1 · 极速</option>
+                <option value="3">3 · 快速</option>
+                <option value="5" selected>5 · 标准</option>
+                <option value="7">7 · 高压缩</option>
+                <option value="9">9 · 极限</option>
+              </select></label
+            >
+          </div>
+          <p class="hint" id="compat"></p>
+          <div class="line">
+            <strong>密码保护</strong><span class="spacer"></span
+            ><input id="encrypt" class="switch" type="checkbox" aria-label="密码保护" />
+          </div>
+          <div id="encryption" hidden>
+            <div class="line">
+              <input type="password" autocomplete="new-password" id="p1" placeholder="输入密码" /><input
+                type="password"
+                autocomplete="new-password"
+                id="p2"
+                placeholder="确认密码"
+              />
+            </div>
+            <div class="line">
+              <label class="check" id="hideWrap"
+                ><input id="hideNames" type="checkbox" checked />加密文件名</label
+              ><span class="spacer"></span><span class="hint">AES-256</span>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="dismiss">取消</button
+          ><button id="compress" class="primary"><i data-i="archive"></i>开始压缩</button>
+        </div>
+      </div>
+
+      <div class="panel" id="prefs" hidden>
+        <div class="title">
+          <div class="pref-tabs" role="group" aria-label="设置分类">
+            <button class="flat small" id="generalTab" aria-pressed="true"><i data-i="settings"></i>设置</button>
+            <button class="flat small" id="versionsTab" aria-pressed="false">组件更新</button>
+          </div>
+          <button class="flat icon dismiss"><i data-i="close"></i></button>
+        </div>
+        <div class="pad" id="generalPrefs">
+          <label class="line"
+            >外观模式<span class="spacer"></span
+            ><select id="theme">
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select></label
+          >
+
+          <div class="line">
+            <strong>玻璃效果</strong><span class="spacer"></span
+            ><input id="glass" type="checkbox" class="switch" aria-label="玻璃效果" />
+          </div>
+          <div id="sliders"></div>
+          <p id="glassInfo" class="hint"></p>
+          <div class="font-grid">
+            <label
+              >字体<input
+                id="font"
+                type="text"
+                list="fontList"
+                placeholder="输入已安装的字体名" /><datalist id="fontList"></datalist></label
+            ><label>字号<select id="size"></select></label>
+          </div>
+          <label class="line"
+            >空格键预览图片和文本<span class="spacer"></span
+            ><input class="switch" id="spacePreview" type="checkbox"
+          /></label>
+          <label class="line">压缩或解压成功后自动关闭窗口<span class="spacer"></span><input class="switch" id="autoClose" type="checkbox" /></label>
+          <h3>系统集成</h3>
+          <label class="line"
+            >资源管理器右键菜单和打开方式<span class="spacer"></span
+            ><input id="shell" type="checkbox" class="switch"
+          /></label>
+          <p class="hint">新电脑首次启用 Windows 11 新版菜单，请运行安装目录中的 Install-Menu.cmd。</p>
+          <label class="line"
+            >开机静默启动到托盘<span class="spacer"></span
+            ><input id="startup" type="checkbox" class="switch"
+          /></label>
+          <div class="line">
+            <div>
+              双击打开压缩包
+              <p class="hint">将所需格式的默认应用设为 GlassZip</p>
+            </div>
+            <span class="spacer"></span
+            ><button id="defaults" class="small">设置默认应用<i data-i="arrow"></i></button>
+          </div>
+        </div>
+        <div class="pad" id="versionPrefs" hidden>
+          <div class="line">
+            <strong>压缩组件</strong><span class="spacer"></span>
+            <button class="small primary" id="checkVersions">检查更新</button>
+          </div>
+          <p class="hint" id="versionStatus" role="status">在 GitHub 上检查各组件的稳定版。</p>
+          <div id="versions"></div>
+          <label class="line">启动时自动检查<span class="spacer"></span>
+            <input class="switch" id="autoCheck" type="checkbox" />
+          </label>
+          <p class="hint">每天最多检查一次。仅查询版本，点击更新后才会下载。下载后校验 SHA-256 并测试压缩和解压。</p>
+          <p class="hint">7z 的 ZSTD 编码器随扩展引擎更新。ZIP 的 ZSTD 库和读写组件随 GlassZip 更新。</p>
+        </div>
+        <div class="actions">
+          <button class="flat" id="reset">恢复默认偏好</button><span class="spacer"></span
+          ><button class="primary dismiss">完成</button>
+        </div>
+      </div>
+
+      <div class="panel" id="password" hidden>
+        <div class="title">
+          <h2><i data-i="lock"></i>压缩包密码</h2>
+          <button class="flat icon dismiss"><i data-i="close"></i></button>
+        </div>
+        <div class="pad">
+          <p id="passHint"></p>
+          <input id="pass" type="password" autocomplete="off" placeholder="输入密码" />
+        </div>
+        <div class="actions">
+          <button class="dismiss">取消</button><button class="primary" id="unlock">确定</button>
+        </div>
+      </div>
+      <div class="panel" id="busy" hidden>
+        <div class="pad">
+          <h2 id="jobTitle"></h2>
+          <p id="jobPath"></p>
+          <progress max="100" id="progress"></progress>
+          <div class="line">
+            <span id="percent">正在准备…</span><span class="spacer"></span
+            ><button id="cancel">取消</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel" id="saved" hidden>
+        <div class="pad">
+          <h2><i data-i="check"></i><span id="success"></span></h2>
+          <p id="savedPath"></p>
+        </div>
+        <div class="actions">
+          <button id="reveal">打开所在文件夹</button><span class="spacer"></span
+          ><button id="viewSaved">浏览压缩包</button><button class="dismiss primary">完成</button>
+        </div>
+      </div>
+      <div class="panel" id="error" hidden>
+        <div class="pad">
+          <h2>操作未完成</h2>
+          <p id="problem"></p>
+        </div>
+        <div class="actions"><button id="back" class="primary">返回</button></div>
+      </div>
+      <div id="preview" hidden>
+        <div class="title">
+          <h2 id="photoName"></h2>
+          <span id="dimensions"></span><button class="flat icon dismiss"><i data-i="close"></i></button>
+        </div>
+        <div id="canvas"><img id="photo" alt="包内图片" /></div>
+        <pre id="document" tabindex="0" hidden></pre>
+        <div class="controls">
+          <button id="prev" title="上一个预览"><i data-i="left"></i></button
+          ><span id="textHelp" class="hint" hidden>纯文本预览</span
+          ><button id="minus" title="缩小"><i data-i="min"></i></button><button id="fit">适应窗口</button
+          ><button id="plus" title="放大"><i data-i="plus"></i></button
+          ><button id="next" title="下一个预览"><i data-i="right"></i></button>
+        </div>
+      </div>
+    </div>
+    <div id="drag" hidden><i data-i="folder"></i>松开以打开或压缩</div>
+    <div id="toast" hidden></div>
+    <script>
+      /*SCRIPT*/
+    </script>
+  </body>
+</html>

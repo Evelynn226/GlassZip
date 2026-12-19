@@ -1,0 +1,39 @@
+[package]
+name = "GlassZip"
+version = "0.4.0"
+edition = "2024"
+description = "GlassZip · Windows 玻璃压缩包管理器"
+
+[workspace]
+members = ["shell", "icons"]
+default-members = [".", "shell", "icons"]
+resolver = "3"
+
+[dependencies]
+encoding_rs = "0.8"
+quick-xml = "0.42"
+anyhow = "1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","ico"] }
+rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "ef1bb6a6e28c8a36db47745cf823df3bd2cbafc5" }
+rfd = "0.18"
+serde = {version="1", features=["derive"]}
+serde_json = "1"
+tao = "0.38"
+tempfile = "3"
+winreg = "0.56"
+wry = {version="0.58", default-features=false}
+windows-sys = {version="0.61", features=["Win32_System_WindowsProgramming","Win32_Storage_FileSystem","Win32_Foundation","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_Graphics_Dwm"]}
+zip = { version = "9.10.0", default-features = false, features = ["aes-crypto", "deflate-flate2", "zstd"] }
+sha2 = "0.11"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+

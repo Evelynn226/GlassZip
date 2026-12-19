@@ -1,0 +1,1073 @@
+'use strict';
+const $ = (id) => document.getElementById(id),
+  $$ = (q) => [...document.querySelectorAll(q)];
+const formatIcons = /*FORMAT_ICONS*/ {};
+const paths = {
+  list: 'M4 5h1M4 12h1M4 19h1M9 5h11M9 12h11M9 19h11',
+  grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
+  folder:
+    'M3 7V5a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v3M2 10h20l-2 9a2 2 0 0 1-2 1H5a2 2 0 0 1-2-2Z',
+  settings:
+    'M10 2h4l.7 2.5 2.1 1.2 2.6-.6 2 3.5-1.8 2v2.8l1.8 2-2 3.5-2.6-.6-2.1 1.2L14 22h-4l-.7-2.5-2.1-1.2-2.6.6-2-3.5 1.8-2v-2.8l-1.8-2 2-3.5 2.6.6 2.1-1.2ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0',
+  min: 'M4 12h16',
+  max: 'M5 5h14v14H5Z',
+  close: 'm5 5 14 14M19 5 5 19',
+  plus: 'M4 12h16M12 4v16',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
+  history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
+  home: 'm3 10 9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
+  spark: 'M13 2 4 14h7l-1 8 10-13h-8Z',
+  extract: 'M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M12 3v12m-5-5 5 5 5-5',
+  up: 'M12 20V4M5 11l7-7 7 7',
+  left: 'm15 5-7 7 7 7',
+  right: 'm9 5 7 7-7 7',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  archive: 'M3 3h18v5H3ZM5 8v12h14V8M10 12h4',
+  lock: 'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 4v3',
+  file: 'M5 3h9l5 5v13H5ZM14 3v6h5',
+  image: 'M3 4h18v16H3ZM3 17l5-5 4 4 3-3 6 5M16 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
+  check: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0m-13 0 3 3 5-6',
+  arrow: 'M6 18 18 6M7 6h11v11',
+};
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const p = document.createElementNS(svg.namespaceURI, 'path');
+  p.setAttribute('d', paths[name]);
+  svg.append(p);
+  Object.entries({
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.8,
+    'stroke-linejoin': 'round',
+    'stroke-linecap': 'round',
+    'data-icon': name,
+  }).forEach(([k, v]) => svg.setAttribute(k, v));
+  return svg;
+}
+$$('[data-i]').forEach((i) => i.replaceWith(icon(i.dataset.i)));
+function el(tag, cls = '', str = '') {
+  const n = document.createElement(tag);
+  n.className = cls;
+  n.textContent = str;
+  return n;
+}
+const base = (p) => p.split(/[\\/]/).pop(),
+  parent = (p) => p.slice(0, p.length - base(p).length);
+const send = (op, params = {}) => window.ipc?.postMessage(JSON.stringify({ op, ...params }));
+const click = (id, f) => ($(id).onclick = f);
+const text = (id, s) => ($(id).textContent = s);
+const show = (id, on = true) => ($(id).hidden = !on);
+const imageRE = /\.(png|jpe?g|webp|ico|gif|bmp)$/i;
+function bytes(n) {
+  let u = 0;
+  while (n >= 1024 && u < 4) {
+    u++;
+    n /= 1024;
+  }
+  return (u ? n.toFixed(1) : n) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][u];
+}
+const textRE =
+  /(?:^|\/)(?:readme|license|changelog|makefile|dockerfile|authors|notice)$|\.(?:txt|text|md|markdown|mdx|rst|log|jsonc?|jsonl|xml|ya?ml|toml|ini|conf|cfg|csv|tsv|sql|html?|css|scss|js|ts|jsx|tsx|vue|py|rs|go|java|c|cpp|h|hpp|cs|bat|cmd|sh|ps1|env|properties|srt|vtt|tex|docx|odt)$/i;
+const canPreview = (f) => !!f && !f.dir && (imageRE.test(f.path) || textRE.test(f.path));
+let current = '',
+  systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
+let notice;
+function toast(msg) {
+  text('toast', msg);
+  show('toast');
+  clearTimeout(notice);
+  notice = setTimeout(() => show('toast', false), 3100);
+}
+function empty(title, sub = '') {
+  const e = el('div', 'empty');
+  e.append(icon('history'), el('span', '', title), el('small', '', sub));
+  return e;
+}
+
+let modal = '',
+  busy = null,
+  archive = null,
+  secret = '',
+  folder = '',
+  files = [],
+  selected = new Set(),
+  sortKey = 'name',
+  asc = true;
+let sources = [],
+  result,
+  photo = '',
+  zoom = 0,
+  retry,
+  afterError = '',
+  quitAfter = false;
+function panel(name = '') {
+  modal = name;
+  show('overlay', !!name);
+  for (const n of $('overlay').children) n.hidden = n.id !== name;
+  $('home').inert = $('browser').inert = !!name;
+  $('brand').disabled = $('settings').disabled = !!name;
+}
+function dismiss() {
+  if (modal === 'busy') return;
+  if (modal === 'error') {
+    panel(afterError);
+    afterError = '';
+    if (quitAfter && !modal) send('close');
+    else if (archive && !modal) drawRows();
+    return;
+  }
+  if (modal === 'prefs') apply(true);
+  if (modal === 'preview') {
+    $('photo').removeAttribute('src');
+    text('document', '');
+    photo = '';
+  }
+  if (modal === 'password') {
+    $('pass').value = '';
+    retry = null;
+  }
+  if (modal === 'pack' || modal === 'saved') {
+    $('p1').value = $('p2').value = '';
+    sources = [];
+  }
+  panel();
+  if (archive && current) $('rows').focus({ preventScroll: true });
+  if (archive) drawRows();
+  if (quitAfter) send('close');
+}
+$$('.dismiss').forEach((b) => (b.onclick = dismiss));
+click('back', dismiss);
+$('bar').onmousedown = (e) => {
+  if (e.button === 0 && !e.target.closest('button')) send(e.detail === 2 ? 'max' : 'drag');
+};
+$$('[data-win]').forEach((b) => (b.onclick = () => send(b.dataset.win)));
+for (const dir of ['n', 's', 'w', 'e', 'ne', 'nw', 'se', 'sw']) {
+  const n = el('div', 'edge');
+  n.style.cssText =
+    'cursor:' +
+    dir +
+    '-resize;' +
+    (dir.includes('n')
+      ? 'top:0;height:5px;'
+      : dir.includes('s')
+        ? 'bottom:0;height:5px;'
+        : 'top:5px;bottom:5px;') +
+    (dir.includes('w')
+      ? 'left:0;width:5px;'
+      : dir.includes('e')
+        ? 'right:0;width:5px;'
+        : 'left:5px;right:5px;');
+  n.onmousedown = (e) => {
+    if (!e.button) send('resize', { dir });
+  };
+  document.body.append(n);
+}
+function home() {
+  if (modal) return;
+  show('home');
+  show('browser', false);
+  resetThumbnails();
+  archive = null;
+  secret = '';
+  selected.clear();
+  files = [];
+  $('rows').replaceChildren();
+  quitAfter = false;
+}
+click('brand', home);
+click('homeBtn', home);
+function archiveIcon(ext) {
+  if (!Object.hasOwn(formatIcons, ext)) return icon('archive');
+  const img = el('img', 'format-icon');
+  img.src = 'data:image/png;base64,' + formatIcons[ext];
+  img.alt = ext.toUpperCase();
+  img.draggable = false;
+  return img;
+}
+function recent(list) {
+  const host = $('recent');
+  host.replaceChildren();
+  show('clear', !!list?.length);
+  if (!list?.length) {
+    host.append(empty('还没有打开过压缩包', '打开后，可在这里快速访问'));
+    return;
+  }
+  for (const f of list) {
+    const row = el('div', 'recent-row'),
+      name = base(f.path),
+      ext = name.split('.').pop().toLowerCase();
+    const desc = el('div', 'filedesc'),
+      remove = el('button', 'flat icon');
+    row.title = f.path;
+    row.tabIndex = 0;
+    desc.append(el('strong', '', name), el('span', '', parent(f.path)));
+    remove.title = '移除记录';
+    remove.append(icon('close'));
+    remove.onclick = (e) => {
+      e.stopPropagation();
+      send('recent', { path: f.path, remove: true });
+    };
+    row.onclick = () => openArchive(f.path);
+    row.onkeydown = (e) => {
+      if (e.key === 'Enter' && e.target === row) row.click();
+    };
+    row.append(
+      archiveIcon(ext),
+      desc,
+      el('div', 'info', bytes(f.bytes)),
+      el('div', 'info', new Date(f.time).toLocaleDateString('zh-CN')),
+      remove,
+    );
+    host.append(row);
+  }
+}
+click('clear', () => send('recent'));
+const dialog = (kind) =>
+  send('dialog', {
+    kind,
+    path: kind === 'output' ? $('output').value : archive?.path || pendingPath,
+    format: $('format').value,
+  });
+let pendingPath = '';
+click('open', () => dialog('open'));
+click('create', () => pack([]));
+click('files', () => dialog('files'));
+click('dir', () => dialog('dir'));
+click('browse', () => dialog('output'));
+function task(params) {
+  if (busy) return;
+  stopThumbnail();
+  busy = params;
+  panel('busy');
+  text(
+    'jobTitle',
+    { list: '正在打开压缩包', pack: '正在压缩', preview: '正在读取预览', extract: '正在解压' }[
+      params.op
+    ],
+  );
+  text('jobPath', base(params.output || params.item || params.path));
+  $('progress').removeAttribute('value');
+  text('percent', '正在准备…');
+  $('cancel').disabled = false;
+  send(params.op, params);
+}
+click('cancel', () => {
+  send('cancel');
+  $('cancel').disabled = true;
+  text('percent', '正在取消…');
+});
+function openArchive(path) {
+  task({ op: 'list', path, password: '' });
+}
+function extract(path, folder = null, items = []) {
+  task({ op: 'extract', path, folder, items, password: archive?.path === path ? secret : '' });
+}
+click('smart', () => extract(archive.path, null, [...selected]));
+click('extract', () => {
+  pendingPath = archive.path;
+  dialog('dest');
+});
+click('unlock', () => {
+  const value = $('pass').value;
+  if (!value) return toast('请输入密码');
+  $('pass').value = '';
+  const prev = retry;
+  retry = null;
+  task({ ...prev, password: value });
+});
+function sort(k) {
+  asc = k === sortKey ? !asc : true;
+  sortKey = k;
+  render();
+}
+$$('[data-sort]').forEach((b) => {
+  b.dataset.label = b.textContent;
+  b.onclick = () => sort(b.dataset.sort);
+});
+function enter(f) {
+  folder = f;
+  $('query').value = '';
+  render();
+}
+function up() {
+  if (folder) enter(folder.split('/').slice(0, -1).join('/'));
+}
+click('up', up);
+$('query').oninput = render;
+function updateSelection() {
+  const count = selected.size;
+  $('all').checked = !!files.length && count === files.length;
+  $('all').indeterminate = count > 0 && count < files.length;
+  text(
+    'stats',
+    files.length +
+      ' 个项目　·　' +
+      (count ? '已选 ' + count + ' 项' : '压缩包 ' + bytes(archive.bytes)) +
+      (prefs.spacePreview
+        ? '　·　空格预览图片或文本，方向键切换'
+        : '　·　双击进入文件夹或预览图片和文本'),
+  );
+  $('smart').title = $('extract').title = count ? '仅解压所选项目' : '解压整个压缩包';
+}
+$('all').onchange = () => {
+  selected = new Set($('all').checked ? files.map((f) => f.path) : []);
+  drawRows();
+  updateSelection();
+};
+function render() {
+  const q = $('query').value.trim().toLowerCase(),
+    prefix = folder ? folder + '/' : '';
+  const rows = new Map();
+  for (const f of archive.entries) {
+    if (!f.path.startsWith(prefix)) continue;
+    let tail = f.path.slice(prefix.length);
+    if (!tail) continue;
+    if (q && !tail.toLowerCase().includes(q)) continue;
+    if (!q && tail.includes('/')) {
+      const name = tail.split('/')[0],
+        path = prefix + name;
+      if (!rows.has(path))
+        rows.set(path, { name, path, dir: true, size: 0, modified: '', method: '' });
+    } else rows.set(f.path, { ...f, name: tail });
+  }
+  files = [...rows.values()].sort(
+    (a, b) =>
+      Number(b.dir) - Number(a.dir) ||
+      (asc ? 1 : -1) *
+        (sortKey === 'size'
+          ? a.size - b.size
+          : a[sortKey].localeCompare(b[sortKey], 'zh-CN', { numeric: true })),
+  );
+  for (const b of $$('[data-sort]'))
+    b.textContent = b.dataset.label + (b.dataset.sort === sortKey ? (asc ? ' ↑' : ' ↓') : '');
+  $('up').disabled = !folder;
+  const host = $('crumb');
+  host.replaceChildren();
+  const parts = folder ? folder.split('/') : [];
+  ['根目录', ...parts].forEach((part, i) => {
+    const btn = el('button', 'flat', part);
+    btn.onclick = () => enter(parts.slice(0, i).join('/'));
+    if (i) host.append(icon('right'));
+    host.append(btn);
+  });
+  host.scrollLeft = host.scrollWidth;
+  selected.clear();
+  current = '';
+  $('rows').scrollTop = 0;
+  drawRows();
+  updateSelection();
+}
+const thumbs = new Map();
+let queue = new Map(),
+  loading = null,
+  thumbId = 0,
+  cacheSize = 0;
+function stopThumbnail() {
+  if (loading) send('stopThumbnail');
+  loading = null;
+}
+function resetThumbnails() {
+  stopThumbnail();
+  queue.clear();
+  thumbs.clear();
+  cacheSize = 0;
+}
+function displayThumb(media, data) {
+  const img = el('img', 'thumb');
+  img.src = 'data:image/png;base64,' + data;
+  img.alt = '';
+  img.draggable = false;
+  media.replaceChildren(img);
+}
+function pumpThumbnail() {
+  if (busy || loading || !archive || !prefs.gridView || !queue.size) return;
+  const item = queue.keys().next().value;
+  loading = { item, id: ++thumbId };
+  send('thumbnail', { ...loading, path: archive.path, password: secret });
+}
+function finishThumbnail({ id, data }) {
+  if (!loading || loading.id !== id) return;
+  const { item } = loading;
+  loading = null;
+  if (queue.has(item) && data) displayThumb(queue.get(item), data);
+  queue.delete(item);
+  thumbs.set(item, data || '');
+  cacheSize += data?.length || 0;
+  while (thumbs.size > 200 || cacheSize > 24 * 1024 * 1024) {
+    const oldest = thumbs.keys().next().value;
+    cacheSize -= thumbs.get(oldest).length;
+    thumbs.delete(oldest);
+  }
+  pumpThumbnail();
+}
+function layout() {
+  const size = prefs.tileSize;
+  const columns = prefs.gridView
+    ? Math.max(1, Math.floor(($('rows').clientWidth - 16) / (size + 30)))
+    : 1;
+  return { columns, height: prefs.gridView ? size + Math.ceil(2.5 * prefs.size) + 34 : 43 };
+}
+function changeView(grid, size) {
+  const host = $('rows');
+  const old = layout();
+  const anchor = Math.floor(host.scrollTop / old.height) * old.columns;
+  $('gridView').checked = grid;
+  $('tileSize').value = size;
+  apply(true);
+  const { columns, height } = layout();
+  host.scrollTop = Math.floor(anchor / columns) * height;
+  drawRows();
+}
+click('viewList', () => changeView(false, prefs.tileSize));
+click('viewGrid', () => changeView(true, prefs.tileSize));
+click('smaller', () => changeView(true, prefs.tileSize - 12));
+click('larger', () => changeView(true, prefs.tileSize + 12));
+$('rows').onwheel = (e) => {
+  if (!e.ctrlKey || !prefs.gridView) return;
+  e.preventDefault();
+  changeView(true, prefs.tileSize + (e.deltaY > 0 ? -12 : 12));
+};
+function drawRows() {
+  const host = $('rows');
+  if (!archive) return;
+  const grid = prefs.gridView;
+  host.classList.toggle('tiles', grid);
+  queue = new Map();
+  const extra = new Map();
+  if (!files.length) {
+    stopThumbnail();
+    host.replaceChildren(empty('没有可显示的文件'));
+    return;
+  }
+  const { columns, height } = layout();
+  host.style.setProperty('--tile', prefs.tileSize + 'px');
+  const totalRows = Math.ceil(files.length / columns);
+  const top = Math.min(totalRows - 1, Math.floor(host.scrollTop / height));
+  const first = Math.max(0, top - (grid ? 1 : 6)) * columns;
+  const visibleStart = top * columns;
+  const visibleEnd = (top + Math.ceil(host.clientHeight / height) + 1) * columns;
+  const end = Math.min(files.length, visibleEnd + columns * (grid ? 1 : 7));
+  const fragment = document.createDocumentFragment();
+  const gap = (h) => {
+    const d = el('div');
+    d.style.height = h * height + 'px';
+    fragment.append(d);
+  };
+  gap(first / columns);
+  const group = grid ? el('div', 'tiles-body') : fragment;
+  if (grid) {
+    group.style.gridTemplateColumns = 'repeat(' + columns + ', minmax(0,1fr))';
+    group.style.gridAutoRows = height + 'px';
+    fragment.append(group);
+  }
+  for (let index = first; index < end; index++) {
+    const f = files[index];
+    const row = el('div', 'row item'),
+      check = el('input'),
+      name = el('div', 'entry');
+    row.classList.toggle('current', current === f.path);
+    check.type = 'checkbox';
+    check.checked = selected.has(f.path);
+    row.classList.toggle('selected', check.checked);
+    const isImage = !f.dir && imageRE.test(f.path);
+    const ext = f.path.split('.').pop().toLowerCase();
+    const media = el('div', 'media');
+    if (f.dir && grid) {
+      const folderIcon = el('img');
+      folderIcon.src = 'data:image/png;base64,DIR_PNG';
+      folderIcon.alt = '文件夹';
+      folderIcon.draggable = false;
+      media.append(folderIcon);
+    } else if (!f.dir && Object.hasOwn(formatIcons, ext)) media.append(archiveIcon(ext));
+    else media.append(icon(f.dir ? 'folder' : isImage ? 'image' : 'file'));
+    if (grid && isImage && f.size <= 64 * 1024 * 1024 && (!f.encrypted || secret)) {
+      if (thumbs.has(f.path)) {
+        const data = thumbs.get(f.path);
+        if (data) displayThumb(media, data);
+      } else {
+        if (index >= visibleStart && index < visibleEnd) queue.set(f.path, media);
+        else extra.set(f.path, media);
+      }
+    }
+    name.append(media, el('span', '', f.name));
+    if (f.encrypted) name.append(icon('lock'));
+    row.append(check, name);
+    if (!grid)
+      row.append(
+        el('span', '', f.dir ? '—' : bytes(f.size)),
+        el('span', '', f.method || '—'),
+        el('span', '', f.modified || '—'),
+      );
+    row.title = f.path + (f.method ? '　' + f.method : '');
+    check.onchange = () => {
+      current = f.path;
+      host.querySelector('.current')?.classList.remove('current');
+      row.classList.add('current');
+      host.focus({ preventScroll: true });
+      if (check.checked) selected.add(f.path);
+      else selected.delete(f.path);
+      row.classList.toggle('selected', check.checked);
+      updateSelection();
+    };
+    row.onclick = (e) => {
+      if (e.target !== check && e.detail < 2) check.click();
+    };
+    row.ondblclick = (e) => {
+      if (e.target === check) return;
+      if (f.dir) enter(f.path);
+      else if (canPreview(f)) preview(f);
+      else toast('勾选文件后，点击「解压到…」保存到本地');
+    };
+    group.append(row);
+  }
+  gap(Math.ceil((files.length - end) / columns));
+  host.replaceChildren(fragment);
+  for (const [path, media] of extra) queue.set(path, media);
+  if (loading && !queue.has(loading.item)) stopThumbnail();
+  pumpThumbnail();
+}
+$('rows').onscroll = drawRows;
+window.addEventListener('resize', drawRows);
+function preview(f) {
+  if (!canPreview(f)) return toast('请选择图片、文档或文本文件');
+  const isText = textRE.test(f.path);
+  const limit = isText && !/\.(docx|odt)$/i.test(f.path) ? 2 : 64;
+  if (f.size > limit * 1024 * 1024) return toast('文件超过 ' + limit + ' MiB，请解压后查看');
+  current = f.path;
+  drawRows();
+  task({ op: 'preview', path: archive.path, item: f.path, text: isText, password: secret });
+}
+function shift(n) {
+  const imgs = files.filter(canPreview);
+  if (imgs.length > 1)
+    preview(imgs[(imgs.findIndex((f) => f.path === photo) + n + imgs.length) % imgs.length]);
+}
+function scale(k) {
+  const img = $('photo');
+  zoom = k ? Math.max(0.1, Math.min(5, (zoom || img.clientWidth / img.naturalWidth || 1) * k)) : 0;
+  img.style.maxWidth = img.style.maxHeight = zoom ? 'none' : '100%';
+  img.style.width = zoom ? img.naturalWidth * zoom + 'px' : 'auto';
+  text('fit', zoom ? Math.round(zoom * 100) + '% · 适应' : '适应窗口');
+}
+click('prev', () => shift(-1));
+click('next', () => shift(1));
+click('minus', () => scale(0.8));
+click('plus', () => scale(1.25));
+click('fit', () => scale(0));
+$('canvas').onwheel = (e) => {
+  if (e.ctrlKey) {
+    e.preventDefault();
+    scale(e.deltaY > 0 ? 0.85 : 1.18);
+  }
+};
+function pack(inputs) {
+  $('format').value = '7z';
+  $('level').value = '5';
+  $('encrypt').checked = false;
+  $('hideNames').checked = true;
+  show('encryption', false);
+  $('p1').value = $('p2').value = $('output').value = '';
+  sources = [];
+  methods();
+  addSources(inputs);
+  panel('pack');
+}
+function addSources(inputs) {
+  sources = [...new Set([...sources, ...inputs])];
+  text('sourceTitle', '待压缩项目  ·  ' + sources.length);
+  const host = $('sources');
+  host.replaceChildren();
+  if (!sources.length) {
+    const msg = el('p', 'hint', '选择或拖入要压缩的文件和文件夹');
+    msg.style.padding = '12px';
+    host.append(msg);
+  }
+  if (sources.length && !$('output').value) {
+    const path = sources[0],
+      name = base(path).replace(/\.[^./]+$/, '') || base(path);
+    $('output').value = parent(path) + name + '.' + $('format').value;
+  }
+  for (const path of sources) {
+    const row = el('div', 'source'),
+      b = el('button', 'flat icon');
+    b.title = '移除';
+    b.append(icon('close'));
+    b.onclick = () => {
+      sources = sources.filter((p) => p !== path);
+      if (!sources.length) $('output').value = '';
+      addSources([]);
+    };
+    row.title = path;
+    row.append(icon('file'), el('span', '', path), b);
+    host.append(row);
+  }
+}
+function methods() {
+  const zip = $('format').value === 'zip';
+  $('method').replaceChildren(
+    ...(zip ? ['Deflate', 'ZSTD'] : ['ZSTD', 'LZMA2']).map((m) => new Option(m, m)),
+  );
+  if ($('output').value)
+    $('output').value = $('output').value.replace(/\.(7z|zip)$/i, '') + '.' + $('format').value;
+  show('hideWrap', !zip);
+  compat();
+}
+function compat() {
+  text(
+    'compat',
+    $('method').value === 'ZSTD'
+      ? 'ZSTD 速度快，接收方需要支持该算法的解压软件。'
+      : $('method').value === 'Deflate'
+        ? 'Deflate 兼容性好，适合跨平台分享。'
+        : 'LZMA2 适合优先考虑压缩率的场景。',
+  );
+}
+$('format').onchange = methods;
+$('method').onchange = compat;
+$('encrypt').onchange = () => show('encryption', $('encrypt').checked);
+click('compress', () => {
+  if (!sources.length) return toast('请先添加文件或文件夹');
+  const format = $('format').value,
+    output = $('output').value.trim(),
+    password = $('encrypt').checked ? $('p1').value : '';
+  if (!output.toLowerCase().endsWith('.' + format))
+    return toast('请选择以 .' + format + ' 结尾的保存路径');
+  if ($('encrypt').checked && (!password || password !== $('p2').value))
+    return toast('请输入两次一致的密码');
+  task({
+    op: 'pack',
+    inputs: sources,
+    output,
+    format,
+    method: $('method').value,
+    level: +$('level').value,
+    password,
+    hide: $('hideNames').checked,
+  });
+});
+click('reveal', () => send('reveal', { path: result.path }));
+click('viewSaved', () => {
+  quitAfter = false;
+  panel();
+  openArchive(result.path);
+});
+
+const defaults = {
+  theme: 'system',
+  spacePreview: true,
+  autoClose: true,
+  autoCheck: false,
+  gridView: false,
+  tileSize: 120,
+  glass: true,
+  frost: 62,
+  refraction: 67,
+  saturation: 58,
+  tint: 55,
+  hue: 214,
+  wash: 54,
+  font: 'Microsoft YaHei UI',
+  size: 15,
+};
+let prefs = { ...defaults },
+  saveTimer;
+for (const [id, label, max] of [
+  ['frost', '磨砂度', 100],
+  ['refraction', '折射度', 100],
+  ['saturation', '饱和度', 100],
+  ['tint', '染色强度', 100],
+  ['hue', '色调', 360],
+  ['wash', '底色浓度', 95],
+]) {
+  const row = el('label', '', label),
+    input = el('input'),
+    out = el('output');
+  input.type = 'range';
+  input.id = id;
+  input.min = id === 'wash' ? 10 : 0;
+  input.max = max;
+  out.id = id + 'Val';
+  row.append(input, out);
+  $('sliders').append(row);
+}
+for (let n = 12; n <= 20; n++) $('size').add(new Option(n + ' px', n));
+function populate() {
+  for (const [k, v] of Object.entries(prefs))
+    if ($(k)) {
+      if (typeof defaults[k] === 'boolean') $(k).checked = v;
+      else $(k).value = v;
+    }
+  apply(false);
+}
+function apply(save) {
+  for (const k of Object.keys(defaults)) {
+    const n = $(k);
+    prefs[k] =
+      typeof defaults[k] === 'boolean'
+        ? n.checked
+        : typeof defaults[k] === 'string'
+          ? n.value
+          : +n.value;
+    if ($(k + 'Val')) text(k + 'Val', n.value + (k === 'hue' ? '°' : '%'));
+  }
+  document.documentElement.classList.toggle(
+    'dark',
+    prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark),
+  );
+  $('viewList').setAttribute('aria-pressed', String(!prefs.gridView));
+  $('viewGrid').setAttribute('aria-pressed', String(prefs.gridView));
+  show('gridZoom', prefs.gridView);
+  $('smaller').disabled = prefs.tileSize <= 72;
+  $('larger').disabled = prefs.tileSize >= 264;
+  if (archive) updateSelection();
+  const style = document.documentElement.style;
+  style.setProperty('--h', prefs.hue);
+  style.setProperty('--wash', prefs.wash / 100);
+  style.setProperty('--face', JSON.stringify(prefs.font));
+  style.fontSize = prefs.size + 'px';
+  if (archive) drawRows();
+  send('settings', { prefs, save });
+  send('state');
+}
+for (const k of Object.keys(defaults))
+  $(k).oninput = () => {
+    apply(false);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => apply(true), 260);
+  };
+$('tileSize').oninput = () => changeView(true, +$('tileSize').value);
+click('reset', () => {
+  prefs = { ...defaults };
+  populate();
+  apply(true);
+});
+function settingsTab(updates) {
+  show('generalPrefs', !updates);
+  show('versionPrefs', updates);
+  show('reset', !updates);
+  $('versionsTab').setAttribute('aria-pressed', String(updates));
+  $('generalTab').setAttribute('aria-pressed', String(!updates));
+  if (updates && !$('versions').childElementCount) send('components');
+}
+click('versionsTab', () => settingsTab(true));
+click('generalTab', () => settingsTab(false));
+const labels = {
+  standard: 'LZMA2 压缩 · RAR 解压',
+  extended: '7z · ZSTD 扩展引擎',
+  zstd: 'ZIP · ZSTD 编码库',
+  zip: 'ZIP 读写组件',
+};
+function versionTask(op, options = {}) {
+  $('checkVersions').disabled = true;
+  for (const btn of $$('#versions button')) btn.disabled = true;
+  text(
+    'versionStatus',
+    op === 'upgrade'
+      ? '正在下载、校验和测试组件…'
+      : op === 'restoreEngine'
+        ? '正在恢复随包版本…'
+        : '正在检查 GitHub 稳定版…',
+  );
+  send(op, options);
+}
+click('checkVersions', () => versionTask('checkVersions'));
+function renderVersions(m) {
+  $('checkVersions').disabled = false;
+  for (const btn of $$('#versions button')) btn.disabled = false;
+  if (m.error) {
+    text('versionStatus', m.error);
+    return;
+  }
+  $('versions').replaceChildren();
+  const count = m.parts.filter((p) => p.newer).length;
+  const failed = m.parts.filter((p) => !p.latest).length;
+  const summary = !m.checked
+    ? '在 GitHub 上检查各组件的稳定版。'
+    : failed === m.parts.length
+      ? '未能获取版本，请检查网络后重试。'
+      : (count
+          ? count + ' 个组件有新版本'
+          : failed
+            ? '已检查的组件均为最新'
+            : '所有组件均为最新稳定版') +
+        (failed ? '，另有 ' + failed + ' 项检查失败' : '') +
+        '。';
+  text('versionStatus', m.message || summary);
+  if (m.automatic && count) toast('检测到组件更新，请前往「设置 → 组件更新」');
+  if (m.message && (modal !== 'prefs' || $('versionPrefs').hidden)) toast(m.message);
+  $('versionsTab').classList.toggle('has-update', count > 0);
+  for (const p of m.parts) {
+    const row = el('div', 'version-row');
+    const info = el('div');
+    const title = el('strong', '', labels[p.id]);
+    const version = el('div', 'version-label', p.current + (p.newer ? ' → ' + p.latest : ''));
+    info.append(title, version);
+    row.append(info);
+    if (p.newer && p.installable) {
+      const install = el('button', 'small primary', '更新');
+      install.onclick = () => versionTask('upgrade', { id: p.id, tag: p.latest });
+      row.append(install);
+    } else if (p.updated) {
+      const restore = el('button', 'small', '恢复随包版');
+      restore.onclick = () => versionTask('restoreEngine', { id: p.id });
+      row.append(restore);
+    } else {
+      const status = !m.checked
+        ? p.installable
+          ? '随包版'
+          : '内置'
+        : !p.latest
+          ? '检查失败'
+          : p.newer
+            ? '需更新主程序'
+            : '已是最新';
+      row.append(el('span', 'hint' + (p.newer ? ' newer' : ''), status));
+    }
+    $('versions').append(row);
+  }
+}
+click('settings', () => {
+  settingsTab(false);
+  panel('prefs');
+  send('state');
+});
+for (const k of ['shell', 'startup'])
+  $(k).onchange = () => {
+    send(k, { enabled: $(k).checked });
+    $(k).checked = !$(k).checked;
+  };
+click('defaults', () => send('defaults'));
+function integration(m) {
+  $('shell').checked = m.shell;
+  $('startup').checked = m.startup;
+}
+function drag(paths) {
+  if (busy || !paths.length) return;
+  if (modal === 'pack') return addSources(paths);
+  if (modal) return;
+  if (paths.length === 1 && /\.(7z|rar|zip|tar|gz|xz|bz2|zst)$/i.test(paths[0]))
+    openArchive(paths[0]);
+  else pack(paths);
+}
+window.receive = (m) => {
+  switch (m.type) {
+    case 'init':
+      systemDark = m.dark;
+      prefs = { ...defaults, ...m.prefs };
+      populate();
+      integration(m);
+      for (const name of m.fonts) $('fontList').append(new Option(name, name));
+      recent(m.recent);
+      if (prefs.autoCheck && !m.mode) send('checkVersions', { automatic: true });
+      text('engine', m.engine ? '就绪' : '缺少 engine 组件，请完整解压安装包');
+      $('engine').classList.toggle('missing', !m.engine);
+      setTimeout(() => send('state'), 300);
+      setInterval(() => {
+        if (!document.hidden && (prefs.glass || prefs.theme === 'system')) send('state');
+      }, 3000);
+      pendingPath = m.args[0] || '';
+      quitAfter = ['--add', '--smart', '--extract'].includes(m.mode);
+      if (m.mode === '--add') pack(m.args);
+      else if (m.mode === '--smart') extract(pendingPath);
+      else if (m.mode === '--extract') dialog('dest');
+      else if (pendingPath) openArchive(pendingPath);
+      break;
+    case 'components':
+      renderVersions(m);
+      break;
+    case 'integration':
+      integration(m);
+      toast('系统设置已更新');
+      break;
+    case 'recent':
+      recent(m.items);
+      break;
+    case 'glass': {
+      const live = m.state === 'running';
+      document.body.classList.toggle('solid', !live);
+      if (systemDark !== m.dark) {
+        systemDark = m.dark;
+        if (prefs.theme === 'system') apply(false);
+      }
+      text('glassLabel', m.state === 'failed' ? '玻璃效果暂不可用' : '');
+      text(
+        'glassInfo',
+        live
+          ? m.mode === 'Affinity'
+            ? '当前捕获模式会在截图或共享屏幕时隐藏本窗口。'
+            : '实时折射窗口背后的桌面，仅在本机处理。'
+          : m.state === 'failed'
+            ? '当前环境无法使用玻璃效果，已切换纯色背景。'
+            : '设置自动保存。关闭玻璃可停止桌面捕获。',
+      );
+
+      break;
+    }
+    case 'drag':
+      show('drag', m.on && !busy);
+      break;
+    case 'drop':
+      show('drag', false);
+      drag(m.paths);
+      break;
+    case 'dialog':
+      if (!m.files?.length) {
+        if (quitAfter && m.kind === 'dest') send('close');
+        break;
+      }
+      if (m.kind === 'open') openArchive(m.files[0]);
+      else if (m.kind === 'dest') extract(pendingPath, m.files[0], [...selected]);
+      else if (m.kind === 'output') $('output').value = m.files[0];
+      else addSources(m.files);
+      break;
+    case 'progress':
+      if (busy) {
+        $('progress').value = m.value;
+        text('percent', m.value + '%');
+      }
+      break;
+    case 'error': {
+      const prev = busy;
+      busy = null;
+      if (prev && m.message.includes('密码') && prev.op !== 'pack') {
+        retry = prev;
+        panel('password');
+        text('passHint', prev.password ? '密码不正确，请重试。' : base(prev.path) + ' 需要密码');
+        $('pass').focus();
+        break;
+      }
+      afterError = prev ? (prev.op === 'pack' ? 'pack' : '') : modal;
+      if (m.message.includes('操作已取消')) {
+        panel(afterError);
+        if (!afterError && quitAfter) send('close');
+        else if (archive && !modal) drawRows();
+        break;
+      }
+      text('problem', m.message);
+      panel('error');
+      break;
+    }
+    case 'thumbnail':
+      finishThumbnail(m);
+      break;
+    case 'list':
+      resetThumbnails();
+      secret = busy.password;
+      busy = null;
+      archive = m;
+      panel();
+      show('browser');
+      show('home', false);
+      text('archiveName', base(m.path));
+      $('archiveName').title = m.path;
+      send('recent', { path: m.path, bytes: m.bytes, time: Date.now() });
+      enter('');
+      break;
+    case 'preview':
+      secret = busy.password;
+      busy = null;
+      photo = m.item;
+      text('photoName', base(photo));
+      const isDoc = typeof m.content === 'string';
+      for (const id of ['canvas', 'minus', 'fit', 'plus']) show(id, !isDoc);
+      show('document', isDoc);
+      show('textHelp', isDoc);
+      text('dimensions', isDoc ? m.encoding : m.w + ' × ' + m.h);
+      text('document', isDoc ? m.content : '');
+      if (isDoc) $('photo').removeAttribute('src');
+      else $('photo').src = 'data:image/png;base64,' + m.data;
+      panel('preview');
+      if (isDoc) {
+        $('document').scrollTop = 0;
+        $('document').focus({ preventScroll: true });
+      } else scale(0);
+      $('prev').disabled = $('next').disabled = files.filter(canPreview).length < 2;
+      break;
+    case 'saved':
+      if (prefs.autoClose) {
+        send('close');
+        return;
+      }
+      if (!m.packed && archive) secret = busy.password;
+      busy = null;
+      result = m;
+      $('p1').value = $('p2').value = '';
+      sources = [];
+      panel('saved');
+      text('success', m.packed ? '压缩完成' : '解压完成');
+      text('savedPath', m.path);
+      show('viewSaved', m.packed);
+      break;
+  }
+};
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.altKey || e.metaKey) return;
+  const typing = e.target.matches(
+    'input:not([type=checkbox]),select,textarea,[contenteditable=true]',
+  );
+  if (
+    (e.code === 'Space' || e.key === ' ' || e.keyCode === 32) &&
+    prefs.spacePreview &&
+    !typing &&
+    !e.ctrlKey &&
+    !e.shiftKey
+  ) {
+    if (modal === 'preview' || (!modal && archive && current && !e.target.closest('button'))) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (modal === 'preview') dismiss();
+      else preview(files.find((f) => f.path === current));
+      return;
+    }
+  }
+  if (
+    !modal &&
+    archive &&
+    !typing &&
+    !e.target.closest('button') &&
+    files.length &&
+    (['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) ||
+      (prefs.gridView && ['ArrowLeft', 'ArrowRight'].includes(e.key)))
+  ) {
+    let i = files.findIndex((f) => f.path === current);
+    if (e.key === 'Enter') {
+      if (i < 0) return;
+      e.preventDefault();
+      if (files[i].dir) enter(files[i].path);
+      else preview(files[i]);
+      return;
+    }
+    e.preventDefault();
+    const { columns, height } = layout();
+    const delta = { ArrowDown: columns, ArrowUp: -columns, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    i = i < 0 ? 0 : Math.max(0, Math.min(files.length - 1, i + delta));
+    current = files[i].path;
+    const host = $('rows');
+    host.focus({ preventScroll: true });
+    const top = Math.floor(i / columns) * height;
+    host.scrollTop = Math.max(top + height - host.clientHeight, Math.min(host.scrollTop, top));
+    drawRows();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (modal) dismiss();
+    else if (archive) home();
+    return;
+  }
+  if (modal === 'password' && e.key === 'Enter') $('unlock').click();
+  if (modal === 'preview' && ['ArrowLeft', 'ArrowRight'].includes(e.key))
+    shift(e.key === 'ArrowLeft' ? -1 : 1);
+  if (modal) return;
+  if (e.ctrlKey && e.key === 'o') {
+    e.preventDefault();
+    dialog('open');
+  }
+  if (e.ctrlKey && e.key === 'n') {
+    e.preventDefault();
+    pack([]);
+  }
+  if (archive && e.key === 'Backspace' && e.target.tagName !== 'INPUT') up();
+});
+recent([]);
+send('ready');
