@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "GlassZip"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -18,6 +18,8 @@ dependencies = [
  "sha2",
  "tao",
  "tempfile",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "winreg",
  "winresource",
@@ -940,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "glasszip-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "windows",
  "windows-core",

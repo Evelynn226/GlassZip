@@ -1,4 +1,4 @@
-GlassZip 0.4.0 - Third-party software notices
+GlassZip 0.5.0 - Third-party software notices
 WebView2 is a separate Windows runtime prerequisite.
 
 Engine: 7-Zip 26.06 (x64), unmodified 7z.exe and 7z.dll

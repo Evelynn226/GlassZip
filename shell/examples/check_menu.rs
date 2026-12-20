@@ -1,5 +1,5 @@
 //! Native smoke test of registered COM classes with a real Shell item array.
-use glasszip_shell::{ADD, ROOT, selection};
+use glasszip_shell::{ADD, ROOT, SEPARATE, selection};
 use windows::Win32::{System::Com::*, UI::Shell::*};
 use windows_core::{HSTRING, Result};
 fn main() -> Result<()> {
@@ -23,7 +23,13 @@ fn main() -> Result<()> {
             let selected = selection(&items)?;
             assert_eq!(selected, paths);
             let is_classic = mode.starts_with("classic");
-            let id = if is_classic { ADD } else { ROOT };
+            let id = if mode == "classic-separate" {
+                SEPARATE
+            } else if is_classic {
+                ADD
+            } else {
+                ROOT
+            };
             let ctx = if is_classic {
                 CLSCTX_INPROC_SERVER
             } else {
@@ -45,10 +51,10 @@ fn main() -> Result<()> {
             let mut add = menu.clone();
             if !is_classic {
                 let cmds = menu.EnumSubCommands()?;
-                let mut children = [None, None, None];
+                let mut children = [None, None, None, None, None];
                 let mut count = 0;
                 cmds.Next(&mut children, Some(&mut count)).ok()?;
-                assert_eq!(count, 3);
+                assert_eq!(count, 5);
                 for c in children.into_iter().flatten() {
                     println!("  {} [{}]", title(&c)?, c.GetState(&items, false)?);
                     if c.GetCanonicalName()? == ADD {

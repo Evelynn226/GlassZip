@@ -2,6 +2,7 @@
 mod archive;
 mod components;
 mod document;
+mod drag_out;
 mod formats;
 mod system;
 use anyhow::{Context, Result, bail, ensure};
@@ -35,7 +36,7 @@ fn main() {
     if !mode.is_empty() {
         args.remove(0);
     }
-    if mode == "--add-stdin" {
+    if matches!(mode.as_str(), "--add-stdin" | "--separate-stdin") {
         use std::io::BufRead;
         let Ok(list) = std::io::stdin()
             .lock()
@@ -48,7 +49,7 @@ fn main() {
             return;
         }
         args = list;
-        mode = "--add".to_string();
+        mode.truncate(mode.len() - "-stdin".len());
     }
     let r = match mode.as_str() {
         "--silent" => system::silent(),
@@ -186,6 +187,7 @@ fn work(v: &Value, stop: &AtomicBool, proxy: &EventLoopProxy<Message>) -> Result
     match get(v, "op") {
         "list" => {
             let entries = job.list(path)?;
+            let path = archive::Job::first_volume(path);
             Ok(json!({"type":"list","path":path,"entries":entries,"bytes":path.metadata()?.len()}))
         }
         "preview" => {
@@ -205,8 +207,18 @@ fn work(v: &Value, stop: &AtomicBool, proxy: &EventLoopProxy<Message>) -> Result
         }
         "extract" => {
             let items = serde_json::from_value::<Vec<String>>(v["items"].clone())?;
-            let out = job.extract(path, v["folder"].as_str().map(Path::new), &items)?;
-            Ok(json!({"type":"saved","path":out,"packed":false}))
+            let folder = v["folder"].as_str().map(Path::new);
+            let delete = v["delete"] == true;
+            let out = if delete || v["separate"] == true {
+                ensure!(
+                    items.is_empty() && !(delete && v["separate"] == true),
+                    "此操作仅支持整包解压"
+                );
+                job.smart(path, folder, delete)?
+            } else {
+                job.extract(path, folder, &items)?
+            };
+            Ok(json!({"type":"saved","path":out,"packed":false,"deleted":delete}))
         }
         _ => bail!("未知任务"),
     }
@@ -248,10 +260,9 @@ fn dialog(win: &Window, v: &Value) -> Value {
     let files = match kind {
         "open" => dialog
             .set_title("打开压缩包")
-            .add_filter("压缩包", archive::EXT)
+            .add_filter("压缩包及首卷", &[archive::EXT, &["001"]].concat())
             .add_filter("所有文件", &["*"])
-            .pick_file()
-            .map(|p| vec![p]),
+            .pick_files(),
         "files" => dialog.set_title("选择待压缩文件").pick_files(),
         "dir" => dialog.set_title("选择待压缩文件夹").pick_folders(),
         "output" => {
@@ -265,7 +276,11 @@ fn dialog(win: &Window, v: &Value) -> Value {
                 .map(|p| vec![p])
         }
         _ => dialog
-            .set_title("解压到…")
+            .set_title(if kind == "batchDest" {
+                "分别解压到…"
+            } else {
+                "解压到…"
+            })
             .set_directory(Path::new(get(v, "path")).parent().unwrap_or(Path::new("")))
             .pick_folder()
             .map(|p| vec![p]),
@@ -295,6 +310,11 @@ fn action(win: &Window, v: &Value) -> Result<Value> {
             let _ = win.drag_resize_window(dir);
         }
         "dialog" => return Ok(dialog(win, v)),
+        "group" => {
+            let paths: Vec<PathBuf> = serde_json::from_value(v["paths"].clone())?;
+            ensure!(!paths.is_empty(), "请先选择压缩包");
+            return Ok(json!({"type":"group","paths":archive::distinct(paths)}));
+        }
         "settings" => {
             let prefs = &v["prefs"];
             glass(hwnd, prefs);
@@ -388,6 +408,9 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
     let proxy = event_loop.create_proxy();
     let ipc = proxy.clone();
     let drag = proxy.clone();
+    thread::spawn(drag_out::sweep);
+    let outgoing = std::rc::Rc::new(std::cell::Cell::new(false));
+    let suppress_drop = outgoing.clone();
     let mut ctx = WebContext::new(Some(system::web_cache()?));
     let first_navigation = std::cell::Cell::new(true);
     let web = WebViewBuilder::new_with_web_context(&mut ctx)
@@ -402,6 +425,9 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
         .with_general_autofill_enabled(false)
         .with_hotkeys_zoom(false)
         .with_drag_drop_handler(move |event| {
+            if suppress_drop.get() {
+                return false;
+            }
             let m = match event {
                 DragDropEvent::Drop { paths, .. } => Message::Drop(paths),
                 DragDropEvent::Enter { .. } => Message::Reply(json!({"type":"drag","on":true})),
@@ -463,6 +489,7 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                 if matches!(
                     op,
                     "close"
+                        | "dragOut"
                         | "list"
                         | "pack"
                         | "extract"
@@ -500,6 +527,25 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                             reply["automatic"] = json!(auto);
                             let _ = tx.send_event(Message::Reply(reply));
                         });
+                    }
+                    "dragOut" => {
+                        if active.is_some() || outgoing.get() {
+                            send(&web, json!({"type":"dragDone","copied":false}));
+                            return;
+                        }
+                        outgoing.set(true);
+                        let result = (|| -> Result<Value> {
+                            let items = serde_json::from_value(v["items"].clone())?;
+                            let copied = drag_out::start(
+                                hwnd,
+                                PathBuf::from(get(&v, "path")),
+                                items,
+                                get(&v, "password").to_string(),
+                            )?;
+                            Ok(json!({"type":"dragDone","copied":copied}))
+                        })();
+                        outgoing.set(false);
+                        send(&web, result.unwrap_or_else(fail));
                     }
                     "thumbnail" => {
                         let stop = Arc::new(AtomicBool::new(false));

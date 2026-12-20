@@ -30,7 +30,7 @@
           <div class="art"><!--FOLDER--></div>
           <div class="intro">
             <h1>拖放文件到这里</h1>
-            <p>拖入压缩包浏览内容，或拖入文件和文件夹进行压缩</p>
+            <p>打开或拖入多个压缩包可分别解压，拖入其他文件可压缩</p>
             <div class="buttons">
               <button id="open" class="primary large"><i data-i="folder"></i>打开压缩包</button
               ><button id="create" class="large"><i data-i="plus"></i>新建压缩包</button>
@@ -47,8 +47,16 @@
         <div class="topline">
           <button id="homeBtn" class="icon" title="返回首页"><i data-i="home"></i></button>
           <h2 id="archiveName"></h2>
-          <span class="spacer"></span><button id="smart"><i data-i="spark"></i>智能解压</button
-          ><button id="extract" class="primary"><i data-i="extract"></i>解压到…</button>
+          <span class="spacer"></span>
+          <div id="smartGroup">
+            <button id="smart"><i data-i="spark"></i>智能解压</button>
+            <button id="smartMore" aria-expanded="false" aria-controls="smartMenu" aria-label="更多智能解压选项" title="更多智能解压选项"><i data-i="down"></i></button>
+            <div id="smartMenu" class="panel" hidden>
+              <button id="smartDelete" class="flat"><i data-i="trash"></i>智能解压并删除</button>
+              <small id="deleteHint"></small>
+            </div>
+          </div>
+          <button id="extract" class="primary"><i data-i="extract"></i>解压到…</button>
         </div>
         <div class="glass explorer">
           <div class="tools">
@@ -229,6 +237,17 @@
         </div>
       </div>
 
+      <div class="panel" id="multi" hidden>
+        <div class="pad">
+          <h2><i data-i="archive"></i><span id="multiTitle"></span></h2>
+          <p>选择一个目标文件夹，逐包智能解压。分卷会自动合并处理，原包保留。</p>
+        </div>
+        <div class="actions">
+          <button class="dismiss">取消</button><span class="spacer"></span>
+          <button id="packMany">添加到压缩包…</button>
+          <button class="primary" id="separate">分别解压到…</button>
+        </div>
+      </div>
       <div class="panel" id="password" hidden>
         <div class="title">
           <h2><i data-i="lock"></i>压缩包密码</h2>
@@ -239,7 +258,7 @@
           <input id="pass" type="password" autocomplete="off" placeholder="输入密码" />
         </div>
         <div class="actions">
-          <button class="dismiss">取消</button><button class="primary" id="unlock">确定</button>
+          <button class="dismiss">取消</button><button id="skipOne" hidden>跳过此包</button><button class="primary" id="unlock">确定</button>
         </div>
       </div>
       <div class="panel" id="busy" hidden>
@@ -287,6 +306,7 @@
       </div>
     </div>
     <div id="drag" hidden><i data-i="folder"></i>松开以打开或压缩</div>
+    <div id="dragHint" role="status" hidden></div>
     <div id="toast" hidden></div>
     <script>
       /*SCRIPT*/

@@ -1,4 +1,4 @@
-# GlassZip v0.4.0 源码构建
+# GlassZip v0.6.0 源码构建
 
 解压后在本文件所在目录打开 PowerShell。建议使用可写入的本地目录。
 
@@ -26,3 +26,7 @@ cargo test --workspace --release --locked
 - `shell` 和 `icons` 分别提供右键菜单和文件图标扩展，`package` 为菜单清单及资源。
 - `tests` 为测试样本，`tools` 中的可选 Python 工具使用 Pillow 和 NumPy。
 - `engine` 包含构建需要的两套 x64 引擎二进制文件及许可。对应的上游源码归档位于 `third-party`，版本和许可详情见 THIRD-PARTY-NOTICES.txt。
+
+拖出逻辑位于 src/drag_out.rs，包内文件选择与手势处理位于 ui/app.js。离线测试覆盖 Windows 文件夹多选拖放、同名文件和加密包。
+
+分卷定位与原包删除见 src/volumes.rs。测试样本 tests/split.part01.rar 和 tests/split.part02.rar 是本项目生成的双卷测试文件。更新右键命令时也要重新部署 glasszip_shell.dll，请勿跳过此 DLL。

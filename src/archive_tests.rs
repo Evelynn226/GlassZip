@@ -231,6 +231,190 @@ fn stream_formats() -> Result<()> {
             .extract(&file, Some(&dest), std::slice::from_ref(name))
             .with_context(|| format!("format {format}"))?;
         assert_eq!(fs::read_to_string(output)?, "GlassZip");
+        let saved = j
+            .smart(&file, None, true)
+            .with_context(|| format!("smart delete {format}"))?;
+        assert_eq!(fs::read_to_string(saved)?, "GlassZip");
+        assert!(!file.exists());
     }
+    Ok(())
+}
+
+#[test]
+fn drag_nested_and_duplicate_names() -> Result<()> {
+    for (ext, password) in [("zip", "密码"), ("7z", "")] {
+        let (dir, mut p) = setup();
+        p.format = ext.into();
+        p.output.set_extension(ext);
+        let other = dir.path().join("另一个目录");
+        fs::create_dir(&other)?;
+        fs::write(other.join("你好.txt"), "Second")?;
+        p.inputs.push(other);
+        let job = job(password);
+        let archive = job.pack(&p)?;
+        let before = fs::read(&archive)?;
+        let temp = tempfile::tempdir()?;
+        let files = job.export(
+            &archive,
+            temp.path(),
+            &["相册 文档/你好.txt".into(), "另一个目录/你好.txt".into()],
+        )?;
+        assert_eq!(files.len(), 2);
+        let mut contents = files
+            .iter()
+            .map(fs::read_to_string)
+            .collect::<std::io::Result<Vec<_>>>()?;
+        contents.sort();
+        assert_eq!(contents, ["Hello!", "Second"]);
+        assert!(temp.path().join("files/你好 (2).txt").is_file());
+        let temp = tempfile::tempdir()?;
+        let dirs = job.export(
+            &archive,
+            temp.path(),
+            &["相册 文档".into(), "相册 文档/插画.png".into()],
+        )?;
+        assert_eq!(dirs.len(), 1);
+        assert!(dirs[0].join("插画.png").is_file());
+        assert_eq!(before, fs::read(archive)?);
+    }
+    Ok(())
+}
+#[test]
+fn drag_cancel_invalid_and_rar() -> Result<()> {
+    let j = job("");
+    let file = Path::new("tests/sample.rar").canonicalize()?;
+    for invalid in [vec![], vec!["../sample.txt".into()], vec!["missing".into()]] {
+        let temp = tempfile::tempdir()?;
+        assert!(j.export(&file, temp.path(), &invalid).is_err());
+    }
+    let stop = AtomicBool::new(true);
+    let cancel = Job {
+        stop: &stop,
+        ..job("")
+    };
+    let items = ["sample.txt".to_string()];
+    let temp = tempfile::tempdir()?;
+    assert!(cancel.export(&file, temp.path(), &items).is_err());
+    let temp = tempfile::tempdir()?;
+    let paths = j.export(&file, temp.path(), &items)?;
+    assert_eq!(fs::read_to_string(&paths[0])?, "ClearZip RAR test");
+    Ok(())
+}
+
+#[test]
+fn smart_delete_and_failure_guards() -> Result<()> {
+    let (d, mut p) = setup();
+    for (ext, method) in [("7z", "LZMA2"), ("zip", "Deflate")] {
+        p.format = ext.into();
+        p.method = method.into();
+        p.output.set_extension(ext);
+        let j = job("密码 abc");
+        let path = j.pack(&p)?;
+        let stop = AtomicBool::new(true);
+        assert!(
+            Job {
+                stop: &stop,
+                ..job("")
+            }
+            .smart(&path, None, true)
+            .is_err()
+        );
+        assert!(job("wrong").smart(&path, None, true).is_err());
+        assert!(j.smart(&path, Some(d.path()), true).is_err());
+        assert!(
+            j.extract_to(&path, None, &["相册 文档/你好.txt".into()], true, true)
+                .is_err()
+        );
+        assert!(path.is_file());
+        let output = j.smart(&path, None, true)?;
+        assert!(!path.exists());
+        assert_eq!(fs::read_to_string(output.join("你好.txt"))?, "Hello!");
+    }
+    fs::write(&p.output, "not an archive")?;
+    assert!(job("").smart(&p.output, None, true).is_err());
+    assert!(p.output.is_file());
+    Ok(())
+}
+#[test]
+fn split_rar_continuation_and_missing() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let first = d.path().join("资料.PART01.RAR");
+    let second = d.path().join("资料.PART02.RAR");
+    let unrelated = d.path().join("资料.PART04.RAR");
+    let j = job("");
+    fs::copy("tests/split.part02.rar", &second)?;
+    assert!(
+        j.smart(&second, None, true)
+            .unwrap_err()
+            .to_string()
+            .contains("首卷")
+    );
+    fs::rename(&second, &unrelated)?;
+    fs::copy("tests/split.part01.rar", &first)?;
+    assert!(j.smart(&first, None, true).is_err());
+    assert!(first.exists() && unrelated.exists());
+    fs::copy("tests/split.part02.rar", &second)?;
+    assert_eq!(j.list(&second)?[0].path, "sample.txt");
+    assert_eq!(
+        j.read_item(&second, "sample.txt")?,
+        b"GlassZip split RAR test\r\n"
+    );
+    let paths = distinct(vec![
+        second.clone(),
+        first.clone(),
+        second.clone(),
+        d.path().join("abc.zip"),
+    ]);
+    assert_eq!(paths.len(), 2);
+    let f = j.smart(&paths[0], None, true)?;
+    assert_eq!(fs::read(f)?, b"GlassZip split RAR test\r\n");
+    assert!(!first.exists() && !second.exists() && unrelated.exists());
+    Ok(())
+}
+#[test]
+fn numbered_volumes_and_batch_destination() -> Result<()> {
+    let (d, mut p) = setup();
+    let j = job("");
+    let dest = d.path().join("目标");
+    fs::create_dir(&dest)?;
+    p.inputs.push(d.path().join("其他.txt"));
+    fs::write(&p.inputs[1], "ok")?;
+    for ext in ["zip", "7z"] {
+        p.format = ext.into();
+        p.output.set_extension(ext);
+        let archive = j.pack(&p)?;
+        let raw = fs::read(&archive)?;
+        let a = archive.with_extension(format!("{ext}.001"));
+        let b = archive.with_extension(format!("{ext}.002"));
+        fs::write(&a, &raw[..raw.len() / 2])?;
+        assert!(j.smart(&a, None, true).is_err() && a.exists());
+        fs::write(&b, &raw[raw.len() / 2..])?;
+        assert_eq!(
+            distinct(vec![a.clone(), b.clone(), archive.clone()]).len(),
+            2
+        );
+        let root = j.smart(&b, Some(&dest), false)?;
+        assert_eq!(
+            root,
+            dest.join(if ext == "zip" { "档案" } else { "档案 (2)" })
+        );
+        assert_eq!(fs::read(root.join("其他.txt"))?, b"ok");
+        assert!(a.exists() && b.exists());
+        j.smart(&b, None, true)?;
+        assert!(archive.exists() && !a.exists() && !b.exists());
+    }
+    Ok(())
+}
+#[test]
+fn delete_never_follows_replacement() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = d.path().join("sample.rar");
+    fs::copy("tests/sample.rar", &p)?;
+    let source = Source::new(&p);
+    let pinned = source.pin(Pinned::open(p.clone())?, &job("").inspect(&source)?.1)?;
+    fs::rename(&p, d.path().join("old.rar"))?;
+    fs::write(&p, "new")?;
+    assert!(Pinned::delete(pinned, &AtomicBool::new(false)).is_err());
+    assert_eq!(fs::read(&p)?, b"new");
     Ok(())
 }

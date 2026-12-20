@@ -1,6 +1,6 @@
 [package]
 name = "GlassZip"
-version = "0.4.0"
+version = "0.6.0"
 edition = "2024"
 description = "GlassZip · Windows 玻璃压缩包管理器"
 
@@ -10,6 +10,12 @@ default-members = [".", "shell", "icons"]
 resolver = "3"
 
 [dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices",
+    "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"
+] }
 encoding_rs = "0.8"
 quick-xml = "0.42"
 anyhow = "1"
@@ -35,5 +41,6 @@ debug = 0
 
 [profile.release]
 strip = true
+
 
 

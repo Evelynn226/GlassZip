@@ -1304,3 +1304,76 @@ progress {
 .newer {
   color: var(--blue);
 }
+
+#dragHint {
+  position: fixed;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #15294df2;
+  color: #fff;
+  box-shadow: 0 6px 22px #122b5030;
+  padding: 10px 18px;
+  border-radius: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 0.88rem;
+}
+.dark #dragHint {
+  background: #e4eeff;
+  color: #152139;
+}
+#rows .row.item .entry {
+  cursor: grab;
+}
+#rows .row.item .entry:active {
+  cursor: grabbing;
+}
+#rows img {
+  -webkit-user-drag: none;
+}
+
+#smartGroup {
+  position: relative;
+  display: flex;
+}
+#smartGroup #smart {
+  border-radius: 10px 0 0 10px;
+  padding-right: 12px;
+}
+#smartGroup #smartMore {
+  border-radius: 0 10px 10px 0;
+  padding: 0 8px;
+  border-left: 1px solid var(--line);
+}
+#smartMore svg {
+  width: 15px;
+}
+#smartMenu {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: calc(100% + 7px);
+  border-radius: 14px;
+  width: 18rem;
+  padding: 6px;
+}
+#smartMenu #smartDelete {
+  justify-content: flex-start;
+  color: #bb303e;
+  padding: 0 11px;
+}
+.dark #smartMenu #smartDelete {
+  color: #ffadb0;
+}
+#smartMenu small {
+  color: var(--muted);
+  margin: 3px 12px 8px;
+  line-height: 1.55;
+}
+#multi .pad {
+  padding: 24px 24px 8px;
+}
+#multi .actions {
+  flex-wrap: wrap;
+}

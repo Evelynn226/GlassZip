@@ -10,7 +10,7 @@ try {
     Copy-Item -LiteralPath $files -Destination 'dist' -Force
     foreach ($bin in 'GlassZip.exe','glasszip_icons.dll','glasszip_shell.dll') {
         $dest = Join-Path 'dist' $bin
-        if ($KeepMenuDll -and $bin -eq 'glasszip_shell.dll' -and (Test-Path -LiteralPath $dest)) { continue }
+        if ($KeepMenuDll -and $bin -in 'glasszip_shell.dll','glasszip_icons.dll' -and (Test-Path -LiteralPath $dest)) { continue }
         if (!(Test-Path -LiteralPath $dest) -or (Get-FileHash $dest).Hash -ne (Get-FileHash "target/release/$bin").Hash) {
             Copy-Item -LiteralPath "target/release/$bin" -Destination $dest -Force
         }
@@ -36,4 +36,5 @@ try {
         Get-FileHash -LiteralPath $zip
     } finally { Pop-Location }
 } finally { Pop-Location }
+
 

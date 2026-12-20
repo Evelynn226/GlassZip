@@ -242,7 +242,7 @@ fn request(url: &str, target: Option<&Path>) -> Result<String> {
         "--max-filesize",
         "33554432",
         "--user-agent",
-        "GlassZip/0.4",
+        concat!("GlassZip/", env!("CARGO_PKG_VERSION")),
     ]);
     if let Some(path) = target {
         c.args(["-w", "%{url_effective}", "-o"]).arg(path);

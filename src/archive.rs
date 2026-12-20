@@ -14,6 +14,8 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 
+#[path = "volumes.rs"]
+mod volumes;
 #[path = "zip_io.rs"]
 mod zip_io;
 use crate::components::{
@@ -21,6 +23,8 @@ use crate::components::{
     engine,
 };
 pub use crate::formats::EXT;
+pub use volumes::distinct;
+use volumes::{Pinned, Source};
 fn reader(file: &Path) -> Part {
     if file
         .extension()
@@ -161,7 +165,7 @@ fn parse(s: &str) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn verify_tree(dir: &Path) -> Result<()> {
+fn verify_tree(dir: &Path, sizes: &mut Vec<u64>) -> Result<()> {
     for child in fs::read_dir(dir)? {
         let path = child?.path();
         let meta = path.symlink_metadata()?;
@@ -170,7 +174,9 @@ fn verify_tree(dir: &Path) -> Result<()> {
             "解压结果包含链接，已停止"
         );
         if meta.is_dir() {
-            verify_tree(&path)?;
+            verify_tree(&path, sizes)?;
+        } else {
+            sizes.push(meta.len());
         }
     }
     Ok(())
@@ -287,13 +293,31 @@ impl Job<'_> {
         })
     }
     pub fn list(&self, file: &Path) -> Result<Vec<Entry>> {
-        ensure!(file.is_file(), "压缩包不存在或已移动");
-        let out = self.run(
-            self.cmd("l", reader(file))?
-                .args(["-slt", "-ba", "--"])
-                .arg(file),
-        )?;
-        let listing = std::str::from_utf8(&out)?;
+        Ok(self.inspect(&Source::new(file))?.0)
+    }
+    pub fn first_volume(file: &Path) -> PathBuf {
+        Source::new(file).first
+    }
+    fn inspect(&self, source: &Source) -> Result<(Vec<Entry>, String)> {
+        source.check()?;
+        let file = &source.first;
+        let out = self
+            .run(self.cmd("l", reader(file))?.args(["-slt", "--"]).arg(file))
+            .map_err(|e| {
+                if source.split()
+                    && !e.to_string().contains("密码")
+                    && !self.stop.load(Ordering::Relaxed)
+                {
+                    e.context("无法读取分卷，请检查是否缺卷、损坏或未放在同一文件夹")
+                } else {
+                    e
+                }
+            })?;
+        let data = std::str::from_utf8(&out)?.replace("\r\n", "\n");
+        let (header, listing) = data
+            .split_once("\n----------\n")
+            .context("无法识别压缩包目录")?;
+        source.count(header)?;
         // A single compressed stream may have no stored path. Its extraction name
         // is derived from the archive name by the command-line engine.
         if !listing.lines().any(|line| line.starts_with("Path = "))
@@ -309,12 +333,17 @@ impl Job<'_> {
                 .and_then(|s| s.to_str())
                 .context("压缩包名称无效")?;
             validate_name(name)?;
-            return parse(&format!("Path = {name}\n{listing}"));
+            return Ok((
+                parse(&format!("Path = {name}\n{listing}"))?,
+                header.to_owned(),
+            ));
         }
-        parse(listing)
+        Ok((parse(listing)?, header.to_owned()))
     }
     fn read_item(&self, file: &Path, item: &str) -> Result<Vec<u8>> {
         validate_name(item)?;
+        let first = Self::first_volume(file);
+        let file = first.as_path();
         if zip_io::is_zip(file) {
             match zip_io::read_item(self, file, item) {
                 Ok(bytes) => return Ok(bytes),
@@ -365,8 +394,35 @@ impl Job<'_> {
         Ok((STANDARD.encode(buf.into_inner()), w, h))
     }
     pub fn extract(&self, file: &Path, folder: Option<&Path>, items: &[String]) -> Result<PathBuf> {
-        let entries = self.list(file)?;
+        self.extract_to(file, folder, items, folder.is_none(), false)
+    }
+    pub fn smart(&self, file: &Path, folder: Option<&Path>, delete: bool) -> Result<PathBuf> {
+        ensure!(
+            !delete || folder.is_none(),
+            "自动删除仅支持就地智能解压整个压缩包"
+        );
+        self.extract_to(file, folder, &[], true, delete)
+    }
+    fn extract_to(
+        &self,
+        file: &Path,
+        folder: Option<&Path>,
+        items: &[String],
+        smart: bool,
+        delete: bool,
+    ) -> Result<PathBuf> {
+        let source = Source::new(file);
+        let first = if delete {
+            ensure!(items.is_empty() && smart, "仅整包智能解压可以自动删除");
+            source.check()?;
+            Some(Pinned::open(source.first.clone()).context("无法锁定压缩包，原文件已保留")?)
+        } else {
+            None
+        };
+        let (entries, header) = self.inspect(&source)?;
         ensure!(!entries.is_empty(), "压缩包为空");
+        let file = source.first.as_path();
+        let pinned = first.map(|f| source.pin(f, &header)).transpose()?;
         let dest = folder.or(file.parent()).context("无效的目标目录")?;
         ensure!(dest.is_dir(), "目标文件夹不存在");
         let staging = tempfile::Builder::new()
@@ -410,27 +466,85 @@ impl Job<'_> {
             self.run(&mut cmd)?;
         }
         drop(selection);
-        verify_tree(staging.path())?;
+        let mut sizes = Vec::new();
+        verify_tree(staging.path(), &mut sizes)?;
+        if delete || (source.split() && items.is_empty()) {
+            let mut expected: Vec<_> = entries.iter().filter(|e| !e.dir).map(|e| e.size).collect();
+            ensure!(
+                expected.len() == sizes.len(),
+                "解压文件数与目录不一致，已保留原包"
+            );
+            if header.lines().any(|s| {
+                matches!(
+                    s,
+                    "Type = 7z" | "Type = zip" | "Type = Rar" | "Type = Rar5" | "Type = tar"
+                )
+            }) {
+                expected.sort_unstable();
+                sizes.sort_unstable();
+                ensure!(expected == sizes, "解压文件大小与目录不一致，已保留原包");
+            }
+        }
         ensure!(!self.stop.load(Ordering::Relaxed), "操作已取消");
         let roots = fs::read_dir(staging.path())?.collect::<std::io::Result<Vec<_>>>()?;
         ensure!(!roots.is_empty(), "没有可解压的文件");
-        if folder.is_none() && roots.len() > 1 {
-            let stem = file.file_stem().context("无效的文件名")?;
-            validate_name(&stem.to_string_lossy())?;
-            return unique_move(staging.path(), &dest.join(stem));
-        }
-        let mut saved = Vec::new();
-        for root in roots {
-            match unique_move(&root.path(), &dest.join(root.file_name())) {
-                Ok(p) => saved.push(p),
-                Err(e) => bail!("已解压 {} 个顶层项目，后续写入失败：{e}", saved.len()),
-            }
-        }
-        Ok(if saved.len() == 1 {
-            saved.remove(0)
+        let result = if smart && roots.len() > 1 {
+            validate_name(&source.stem)?;
+            unique_move(staging.path(), &dest.join(&source.stem))?
         } else {
-            dest.to_owned()
-        })
+            let mut saved = Vec::new();
+            for root in roots {
+                match unique_move(&root.path(), &dest.join(root.file_name())) {
+                    Ok(p) => saved.push(p),
+                    Err(e) => bail!("已解压 {} 个顶层项目，后续写入失败：{e}", saved.len()),
+                }
+            }
+            if saved.len() == 1 {
+                saved.remove(0)
+            } else {
+                dest.to_owned()
+            }
+        };
+        if let Some(files) = pinned {
+            Pinned::delete(files, self.stop).with_context(|| {
+                format!(
+                    "已解压到 {}，但原包删除未完成，请检查源文件",
+                    result.display()
+                )
+            })?;
+        }
+        Ok(result)
+    }
+    // Export just the selected objects, stripping their archive parents. A selection
+    // from recursive search can include both a directory and one of its children.
+    pub fn export(&self, file: &Path, root: &Path, items: &[String]) -> Result<Vec<PathBuf>> {
+        ensure!(!items.is_empty(), "请选择要拖出的文件");
+        let mut wanted = BTreeSet::new();
+        for item in items {
+            validate_name(item)?;
+            wanted.insert(item.replace('\\', "/"));
+        }
+        let names: Vec<_> = wanted
+            .iter()
+            .filter(|s| !s.match_indices('/').any(|(i, _)| wanted.contains(&s[..i])))
+            .cloned()
+            .collect();
+        let tree = root.join("tree");
+        let output = root.join("files");
+        fs::create_dir(&tree)?;
+        fs::create_dir(&output)?;
+        self.extract(file, Some(&tree), &names)?;
+        let mut paths = Vec::with_capacity(names.len());
+        for name in names {
+            ensure!(!self.stop.load(Ordering::Relaxed), "操作已取消");
+            let src = tree.join(name.replace('/', "\\"));
+            let dest = output.join(src.file_name().context("文件名无效")?);
+            paths.push(
+                unique_move(&src, &dest)
+                    .with_context(|| format!("无法准备拖出的文件：{}", src.display()))?,
+            );
+        }
+        Ok(paths)
     }
     pub fn pack(&self, p: &Pack) -> Result<PathBuf> {
         ensure!(!p.inputs.is_empty(), "请先添加文件");

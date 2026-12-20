@@ -20,7 +20,9 @@ pub const ROOT: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345210);
 pub const ADD: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345211);
 const SMART: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345212);
 const EXTRACT: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345213);
-const CHILDREN: [GUID; 3] = [SMART, EXTRACT, ADD];
+pub const SEPARATE: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345215);
+const DELETE_ARCHIVE: GUID = GUID::from_u128(0x62c83b42_8f31_427f_8767_b2abab345216);
+const CHILDREN: [GUID; 5] = [SMART, EXTRACT, SEPARATE, ADD, DELETE_ARCHIVE];
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 struct Lifetime;
 impl Lifetime {
@@ -59,18 +61,23 @@ fn path(items: &IShellItemArray, i: u32) -> Result<String> {
         result.map_err(|_| E_INVALIDARG.into())
     }
 }
-fn is_archive(items: &IShellItemArray) -> bool {
-    if unsafe { items.GetCount() }.ok() != Some(1) {
-        return false;
-    }
-    path(items, 0).ok().is_some_and(|p| {
-        p.rsplit_once('.').is_some_and(|(_, ext)| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "7z" | "zip" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst"
-            )
-        })
+fn archive_name(p: &str) -> bool {
+    let p = p.to_ascii_lowercase();
+    p.rsplit_once('.').is_some_and(|(base, ext)| {
+        matches!(
+            ext,
+            "7z" | "zip" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst"
+        ) || ((base.ends_with(".7z") || base.ends_with(".zip"))
+            && (3..=8).contains(&ext.len())
+            && ext.bytes().all(|n| n.is_ascii_digit())
+            && !ext.trim_matches('0').is_empty())
     })
+}
+fn archives(items: &IShellItemArray, multiple: bool) -> bool {
+    let count = unsafe { items.GetCount() }.unwrap_or_default();
+    count > 0
+        && (count > 1) == multiple
+        && (0..count).all(|i| path(items, i).is_ok_and(|s| archive_name(&s)))
 }
 pub fn selection(items: &IShellItemArray) -> Result<Vec<String>> {
     (0..unsafe { items.GetCount()? })
@@ -84,6 +91,10 @@ fn title(id: GUID) -> &'static str {
         "智能解压"
     } else if id == EXTRACT {
         "解压到…"
+    } else if id == DELETE_ARCHIVE {
+        "智能解压并删除"
+    } else if id == SEPARATE {
+        "分别解压到…"
     } else {
         "添加到压缩包…"
     }
@@ -108,6 +119,13 @@ impl IExplorerCommand_Impl for Verb_Impl {
         unsafe { SHStrDupW(&HSTRING::from(format!("{},0", app()?.display()))) }
     }
     fn GetToolTip(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
+        if self.id == DELETE_ARCHIVE {
+            return unsafe {
+                SHStrDupW(windows_core::w!(
+                    "整包解压成功后永久删除原包及其分卷，不经过回收站"
+                ))
+            };
+        }
         Err(E_NOTIMPL.into())
     }
     fn GetCanonicalName(&self) -> Result<GUID> {
@@ -131,7 +149,7 @@ impl IExplorerCommand_Impl for Verb_Impl {
             if self.id == ROOT || self.id == ADD {
                 unsafe { a.GetCount().unwrap_or(0) > 0 && path(a, 0).is_ok() }
             } else {
-                is_archive(a)
+                archives(a, self.id == SEPARATE)
             }
         });
         Ok(if available { ECS_ENABLED } else { ECS_HIDDEN }.0 as u32)
@@ -152,23 +170,29 @@ impl IExplorerCommand_Impl for Verb_Impl {
     fn Invoke(&self, items: Ref<IShellItemArray>, _: Ref<IBindCtx>) -> Result<()> {
         let items = items.ok()?;
         let mut cmd = Command::new(app()?);
-        if self.id == ADD {
+        if self.id == ADD || (self.id == SEPARATE && archives(items, true)) {
             let paths = selection(items)?;
             if paths.is_empty() || paths.iter().any(|p| p.contains(['\r', '\n'])) {
                 return Err(E_INVALIDARG.into());
             }
             // Pipe UTF-8 directly to the one new window. No command-line length limit.
             let mut child = cmd
-                .arg("--add-stdin")
+                .arg(if self.id == ADD {
+                    "--add-stdin"
+                } else {
+                    "--separate-stdin"
+                })
                 .stdin(Stdio::piped())
                 .spawn()
                 .map_err(|_| E_FAIL)?;
             let mut pipe = child.stdin.take().ok_or(E_FAIL)?;
             pipe.write_all(paths.join("\n").as_bytes())
                 .map_err(|_| E_FAIL)?;
-        } else if (self.id == SMART || self.id == EXTRACT) && is_archive(items) {
+        } else if [SMART, EXTRACT, DELETE_ARCHIVE].contains(&self.id) && archives(items, false) {
             cmd.arg(if self.id == SMART {
                 "--smart"
+            } else if self.id == DELETE_ARCHIVE {
+                "--smart-delete"
             } else {
                 "--extract"
             })
@@ -272,7 +296,7 @@ pub unsafe extern "system" fn DllGetClassObject(
     }
     unsafe { out.write(std::ptr::null_mut()) };
     let id = unsafe { *clsid };
-    if id != ROOT && id != ADD {
+    if id != ROOT && id != ADD && id != SEPARATE {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
     let f: IClassFactory = Factory {

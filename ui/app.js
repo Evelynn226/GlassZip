@@ -3,6 +3,8 @@ const $ = (id) => document.getElementById(id),
   $$ = (q) => [...document.querySelectorAll(q)];
 const formatIcons = /*FORMAT_ICONS*/ {};
 const paths = {
+  down: 'm6 9 6 6 6-6',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   list: 'M4 5h1M4 12h1M4 19h1M9 5h11M9 12h11M9 19h11',
   grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
   folder:
@@ -102,6 +104,8 @@ let sources = [],
   afterError = '',
   quitAfter = false;
 function panel(name = '') {
+  smartMenu(false);
+  show('skipOne', name === 'password' && !!batch);
   modal = name;
   show('overlay', !!name);
   for (const n of $('overlay').children) n.hidden = n.id !== name;
@@ -126,7 +130,9 @@ function dismiss() {
   if (modal === 'password') {
     $('pass').value = '';
     retry = null;
+    batch = null;
   }
+  if (modal === 'multi') multiPaths = [];
   if (modal === 'pack' || modal === 'saved') {
     $('p1').value = $('p2').value = '';
     sources = [];
@@ -165,6 +171,7 @@ for (const dir of ['n', 's', 'w', 'e', 'ne', 'nw', 'se', 'sw']) {
 }
 function home() {
   if (modal) return;
+  smartMenu(false);
   show('home');
   show('browser', false);
   resetThumbnails();
@@ -247,6 +254,9 @@ function task(params) {
     ],
   );
   text('jobPath', base(params.output || params.item || params.path));
+  if (params.separate)
+    text('jobTitle', '分别解压  ·  ' + (batch.index + 1) + ' / ' + batch.paths.length);
+  if (params.delete) text('jobTitle', '正在智能解压，成功后永久删除原包');
   $('progress').removeAttribute('value');
   text('percent', '正在准备…');
   $('cancel').disabled = false;
@@ -263,6 +273,83 @@ function openArchive(path) {
 function extract(path, folder = null, items = []) {
   task({ op: 'extract', path, folder, items, password: archive?.path === path ? secret : '' });
 }
+function smartMenu(open) {
+  show('smartMenu', open);
+  $('smartMore').setAttribute('aria-expanded', String(open));
+}
+click('smartMore', () => smartMenu($('smartMenu').hidden));
+for (const event of ['pointerdown', 'focusin'])
+  document.addEventListener(event, (e) => {
+    if (!$('smartGroup').contains(e.target)) smartMenu(false);
+  });
+function smartDelete(path) {
+  task({
+    op: 'extract',
+    path,
+    items: [],
+    delete: true,
+    password: archive?.path === path ? secret : '',
+  });
+}
+click('smartDelete', () => {
+  if (!selected.size && archive) smartDelete(archive.path);
+});
+let multiPaths = [],
+  batch = null;
+function chooseArchives(paths) {
+  if (paths.length === 1) return openArchive(paths[0]);
+  multiPaths = paths;
+  text('multiTitle', '已选择 ' + paths.length + ' 个文件');
+  panel('multi');
+}
+function destination(paths) {
+  multiPaths = paths;
+  pendingPath = paths[0];
+  send('dialog', { kind: 'batchDest', path: pendingPath });
+}
+click('separate', () => destination(multiPaths));
+click('packMany', () => {
+  pack(multiPaths);
+  multiPaths = [];
+});
+function nextArchive(problem) {
+  if (problem) batch.errors.push(base(batch.paths[batch.index]) + '　' + problem);
+  batch.index++;
+  if (batch.index < batch.paths.length) {
+    task({
+      op: 'extract',
+      path: batch.paths[batch.index],
+      folder: batch.folder,
+      items: [],
+      separate: true,
+      password: '',
+    });
+    return;
+  }
+  const { paths, folder, errors } = batch;
+  batch = null;
+  if (errors.length) {
+    afterError = '';
+    text(
+      'problem',
+      '已解压 ' +
+        (paths.length - errors.length) +
+        ' 个，未完成 ' +
+        errors.length +
+        ' 个。\n' +
+        folder +
+        '\n\n' +
+        errors.join('\n'),
+    );
+    panel('error');
+  } else window.receive({ type: 'saved', path: folder, count: paths.length });
+}
+click('skipOne', () => {
+  if (!batch) return;
+  $('pass').value = '';
+  retry = null;
+  nextArchive('已跳过');
+});
 click('smart', () => extract(archive.path, null, [...selected]));
 click('extract', () => {
   pendingPath = archive.path;
@@ -274,6 +361,13 @@ click('unlock', () => {
   $('pass').value = '';
   const prev = retry;
   retry = null;
+  if (prev?.op === 'dragOut') {
+    secret = value;
+    panel();
+    drawRows();
+    toast('请重新拖动所选项目');
+    return;
+  }
   task({ ...prev, password: value });
 });
 function sort(k) {
@@ -305,10 +399,17 @@ function updateSelection() {
       ' 个项目　·　' +
       (count ? '已选 ' + count + ' 项' : '压缩包 ' + bytes(archive.bytes)) +
       (prefs.spacePreview
-        ? '　·　空格预览图片或文本，方向键切换'
-        : '　·　双击进入文件夹或预览图片和文本'),
+        ? '　·　拖出以复制，空格预览，方向键切换'
+        : '　·　拖出以复制，双击进入文件夹或预览'),
   );
   $('smart').title = $('extract').title = count ? '仅解压所选项目' : '解压整个压缩包';
+  $('smartDelete').disabled = !!count;
+  text(
+    'deleteHint',
+    count
+      ? '请取消勾选。仅解压整个压缩包时可用。'
+      : '整包解压成功后，永久删除原包及其分卷，不经过回收站。',
+  );
 }
 $('all').onchange = () => {
   selected = new Set($('all').checked ? files.map((f) => f.path) : []);
@@ -428,6 +529,97 @@ $('rows').onwheel = (e) => {
   e.preventDefault();
   changeView(true, prefs.tileSize + (e.deltaY > 0 ? -12 : 12));
 };
+let pendingDrag = null;
+function dragPassword(params) {
+  retry = params;
+  text(
+    'passHint',
+    params.password ? '密码不正确，请重新输入后再拖动。' : '文件已加密，输入密码后请重新拖动。',
+  );
+  panel('password');
+  $('pass').focus();
+}
+function startFileDrag(item) {
+  if (busy || modal || !archive) return;
+  const items = selected.has(item) ? [...selected] : [item];
+  const params = { op: 'dragOut', path: archive.path, items, password: secret };
+  if (
+    !secret &&
+    archive.entries.some((f) => {
+      if (!f.encrypted) return false;
+      let name = f.path;
+      do {
+        if (selected.has(item) ? selected.has(name) : name === item) return true;
+        const split = name.lastIndexOf('/');
+        if (split < 0) return false;
+        name = name.slice(0, split);
+      } while (name);
+      return false;
+    })
+  ) {
+    dragPassword(params);
+    return;
+  }
+  stopThumbnail();
+  busy = params;
+  $('browser').inert = true;
+  $('brand').disabled = $('settings').disabled = true;
+  text('dragHint', '正在拖出 ' + items.length + ' 项　·　松开以复制　·　Esc 取消');
+  show('dragHint');
+  send('dragOut', params);
+}
+function endFileDrag() {
+  show('dragHint', false);
+  $('browser').inert = false;
+  $('brand').disabled = $('settings').disabled = false;
+  pendingDrag = null;
+}
+$('rows').addEventListener('pointerdown', (e) => {
+  pendingDrag = null;
+  if (
+    e.button !== 0 ||
+    !e.isPrimary ||
+    e.pointerType === 'touch' ||
+    e.target.closest('input') ||
+    busy ||
+    modal
+  )
+    return;
+  const row = e.target.closest('.row.item');
+  if (!row) return;
+  pendingDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, item: row.dataset.path };
+  row.setPointerCapture(e.pointerId);
+});
+$('rows').addEventListener('pointermove', (e) => {
+  const drag = pendingDrag;
+  if (!drag || drag.id !== e.pointerId) return;
+  if (!(e.buttons & 1)) {
+    pendingDrag = null;
+    return;
+  }
+  if (Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 6) return;
+  pendingDrag = null;
+  e.preventDefault();
+  const row = e.target.closest('.row.item');
+  if (row?.hasPointerCapture(e.pointerId)) row.releasePointerCapture(e.pointerId);
+  startFileDrag(drag.item);
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  $('rows').addEventListener(event, (e) => {
+    if (pendingDrag?.id === e.pointerId) pendingDrag = null;
+  });
+}
+function rangeSelect(index) {
+  const from = files.findIndex((f) => f.path === current);
+  if (from < 0) return false;
+  for (let i = Math.min(from, index); i <= Math.max(from, index); i++) selected.add(files[i].path);
+  current = files[index].path;
+  $('rows').focus({ preventScroll: true });
+  drawRows();
+  updateSelection();
+  return true;
+}
+
 function drawRows() {
   const host = $('rows');
   if (!archive) return;
@@ -499,7 +691,8 @@ function drawRows() {
         el('span', '', f.method || '—'),
         el('span', '', f.modified || '—'),
       );
-    row.title = f.path + (f.method ? '　' + f.method : '');
+    row.dataset.path = f.path;
+    row.title = f.path + (f.method ? '　' + f.method : '') + '　·　拖出以复制';
     check.onchange = () => {
       current = f.path;
       host.querySelector('.current')?.classList.remove('current');
@@ -511,10 +704,12 @@ function drawRows() {
       updateSelection();
     };
     row.onclick = (e) => {
-      if (e.target !== check && e.detail < 2) check.click();
+      if (busy || modal || e.target === check || e.detail >= 2) return;
+      if (e.shiftKey && rangeSelect(index)) return;
+      check.click();
     };
     row.ondblclick = (e) => {
-      if (e.target === check) return;
+      if (busy || modal || e.target === check) return;
       if (f.dir) enter(f.path);
       else if (canPreview(f)) preview(f);
       else toast('勾选文件后，点击「解压到…」保存到本地');
@@ -846,8 +1041,8 @@ function drag(paths) {
   if (busy || !paths.length) return;
   if (modal === 'pack') return addSources(paths);
   if (modal) return;
-  if (paths.length === 1 && /\.(7z|rar|zip|tar|gz|xz|bz2|zst)$/i.test(paths[0]))
-    openArchive(paths[0]);
+  if (paths.every((p) => /\.(7z|rar|zip|tar|gz|xz|bz2|zst|(?:7z|zip)\.\d{3,8})$/i.test(p)))
+    chooseArchives(paths);
   else pack(paths);
 }
 window.receive = (m) => {
@@ -867,8 +1062,15 @@ window.receive = (m) => {
         if (!document.hidden && (prefs.glass || prefs.theme === 'system')) send('state');
       }, 3000);
       pendingPath = m.args[0] || '';
-      quitAfter = ['--add', '--smart', '--extract'].includes(m.mode);
+      quitAfter = ['--add', '--smart', '--extract', '--smart-delete', '--separate'].includes(
+        m.mode,
+      );
       if (m.mode === '--add') pack(m.args);
+      else if (m.mode === '--smart-delete' && m.args.length === 1) smartDelete(pendingPath);
+      else if (m.mode === '--smart-delete')
+        window.receive({ type: 'error', message: '智能解压并删除仅支持单选压缩包' });
+      else if (m.mode === '--separate' && m.args.length) destination(m.args);
+      else if (!m.mode && m.args.length > 1) chooseArchives(m.args);
       else if (m.mode === '--smart') extract(pendingPath);
       else if (m.mode === '--extract') dialog('dest');
       else if (pendingPath) openArchive(pendingPath);
@@ -913,13 +1115,21 @@ window.receive = (m) => {
       break;
     case 'dialog':
       if (!m.files?.length) {
-        if (quitAfter && m.kind === 'dest') send('close');
+        if (quitAfter && ['dest', 'batchDest'].includes(m.kind)) send('close');
         break;
       }
-      if (m.kind === 'open') openArchive(m.files[0]);
-      else if (m.kind === 'dest') extract(pendingPath, m.files[0], [...selected]);
+      if (m.kind === 'open') chooseArchives(m.files);
+      else if (m.kind === 'batchDest') {
+        batch = { folder: m.files[0], errors: [], index: -1 };
+        send('group', { paths: multiPaths });
+        multiPaths = [];
+      } else if (m.kind === 'dest') extract(pendingPath, m.files[0], [...selected]);
       else if (m.kind === 'output') $('output').value = m.files[0];
       else addSources(m.files);
+      break;
+    case 'group':
+      batch.paths = m.paths;
+      nextArchive();
       break;
     case 'progress':
       if (busy) {
@@ -927,18 +1137,42 @@ window.receive = (m) => {
         text('percent', m.value + '%');
       }
       break;
+    case 'dragDone':
+      endFileDrag();
+      busy = null;
+      if (archive) drawRows();
+      break;
     case 'error': {
       const prev = busy;
+      // Paths in diagnostic messages may themselves contain 密码 or 操作已取消.
+      const needsPassword =
+        /^(需要密码|密码格式无效|(?:无法读取文件|无法解压|读取失败)，请检查密码)/.test(m.message);
+      const cancelled = m.message === '操作已取消';
       busy = null;
-      if (prev && m.message.includes('密码') && prev.op !== 'pack') {
+      if (prev?.op === 'dragOut') {
+        endFileDrag();
+        if (needsPassword) {
+          secret = '';
+          dragPassword(prev);
+          break;
+        }
+      }
+      if (prev && needsPassword && prev.op !== 'pack') {
         retry = prev;
         panel('password');
-        text('passHint', prev.password ? '密码不正确，请重试。' : base(prev.path) + ' 需要密码');
+        text('passHint', base(prev.path) + (prev.password ? ' 密码不正确，请重试。' : ' 需要密码'));
         $('pass').focus();
         break;
       }
+      if (prev?.separate) {
+        if (!cancelled) {
+          nextArchive(m.message);
+          break;
+        }
+        batch = null;
+      }
       afterError = prev ? (prev.op === 'pack' ? 'pack' : '') : modal;
-      if (m.message.includes('操作已取消')) {
+      if (cancelled) {
         panel(afterError);
         if (!afterError && quitAfter) send('close');
         else if (archive && !modal) drawRows();
@@ -985,24 +1219,43 @@ window.receive = (m) => {
       $('prev').disabled = $('next').disabled = files.filter(canPreview).length < 2;
       break;
     case 'saved':
+      if (busy?.separate) {
+        busy = null;
+        nextArchive();
+        break;
+      }
+      if (m.deleted && archive) {
+        panel();
+        home();
+        send('recent', { path: busy.path, remove: true });
+      }
       if (prefs.autoClose) {
         send('close');
         return;
       }
-      if (!m.packed && archive) secret = busy.password;
+      if (!m.packed && archive && busy) secret = busy.password;
       busy = null;
       result = m;
       $('p1').value = $('p2').value = '';
       sources = [];
       panel('saved');
-      text('success', m.packed ? '压缩完成' : '解压完成');
+      text(
+        'success',
+        m.packed
+          ? '压缩完成'
+          : m.deleted
+            ? '解压完成，已永久删除原包'
+            : m.count
+              ? '已分别解压 ' + m.count + ' 个压缩包'
+              : '解压完成',
+      );
       text('savedPath', m.path);
       show('viewSaved', m.packed);
       break;
   }
 };
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.altKey || e.metaKey) return;
+  if (e.isComposing || e.altKey || e.metaKey || busy?.op === 'dragOut') return;
   const typing = e.target.matches(
     'input:not([type=checkbox]),select,textarea,[contenteditable=true]',
   );
@@ -1051,7 +1304,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (modal) dismiss();
+    if (!$('smartMenu').hidden) smartMenu(false);
+    else if (modal) dismiss();
     else if (archive) home();
     return;
   }
@@ -1059,6 +1313,13 @@ document.addEventListener('keydown', (e) => {
   if (modal === 'preview' && ['ArrowLeft', 'ArrowRight'].includes(e.key))
     shift(e.key === 'ArrowLeft' ? -1 : 1);
   if (modal) return;
+  if (archive && !typing && e.ctrlKey && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    $('all').checked = true;
+    $('all').onchange();
+    $('rows').focus({ preventScroll: true });
+    return;
+  }
   if (e.ctrlKey && e.key === 'o') {
     e.preventDefault();
     dialog('open');

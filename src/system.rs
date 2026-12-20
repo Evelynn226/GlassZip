@@ -119,9 +119,18 @@ fn verb(root: &RegKey, key: &str, args: &str, title: &str, on: bool) -> Result<(
     let k = root.create_subkey(name)?.0;
     k.set_value("MUIVerb", &title)?;
     k.set_value("Icon", &format!("{},0", exe()?))?;
-    if args == "add" {
+    if key.ends_with("\\.001") {
+        k.set_value(
+            "AppliesTo",
+            &"System.FileName:~=\".7z.001\" OR System.FileName:~=\".zip.001\"",
+        )?;
+    }
+    if args == "add" || args == "separate" {
         k.set_value("MultiSelectModel", &"Player")?;
-        k.set_value("ExplorerCommandHandler", &ADD_ID)?;
+        k.set_value(
+            "ExplorerCommandHandler",
+            &if args == "add" { ADD_ID } else { SEPARATE_ID },
+        )?;
         ignore_missing(k.delete_subkey_all("command"))?;
         return Ok(());
     }
@@ -132,6 +141,7 @@ fn verb(root: &RegKey, key: &str, args: &str, title: &str, on: bool) -> Result<(
     Ok(())
 }
 const ADD_ID: &str = "{62C83B42-8F31-427F-8767-B2ABAB345211}";
+const SEPARATE_ID: &str = "{62C83B42-8F31-427F-8767-B2ABAB345215}";
 pub fn integrate(on: bool) -> Result<()> {
     let root = hkcu().create_subkey(CLASSES)?.0;
     let registered = hkcu().create_subkey(REGISTERED)?.0;
@@ -164,11 +174,14 @@ pub fn integrate(on: bool) -> Result<()> {
         k.set_value("ApplicationDescription", &"浏览、预览和解压常用压缩包")?;
         registered.set_value("GlassZip", &CAP)?;
     }
-    for (i, ext) in EXT.iter().enumerate() {
-        let suffix = format!(".{ext}");
-        let key = format!(r"SystemFileAssociations\{suffix}");
+    for ext in EXT.iter().copied().chain(["001"]) {
+        let key = format!(r"SystemFileAssociations\.{ext}");
         verb(&root, &key, "smart", "智能解压", on)?;
         verb(&root, &key, "extract", "解压到…", on)?;
+        verb(&root, &key, "smart-delete", "智能解压并删除", on)?;
+    }
+    for (i, ext) in EXT.iter().enumerate() {
+        let suffix = format!(".{ext}");
         let path = format!(r"{suffix}\OpenWithProgids");
         let prog_id = format!("{ID}.{ext}");
         if on {
@@ -205,18 +218,23 @@ pub fn integrate(on: bool) -> Result<()> {
             ignore_missing(root.delete_subkey_all(&prog_id))?;
         }
     }
-    let clsid = format!(r"CLSID\{ADD_ID}");
-    if on {
-        let dll = env::current_exe()?.with_file_name("glasszip_shell.dll");
-        ensure!(dll.is_file(), "缺少右键菜单组件，请完整解压发布包。");
-        let k = root.create_subkey(format!(r"{clsid}\InprocServer32"))?.0;
-        k.set_value("", &dll.to_string_lossy().as_ref())?;
-        k.set_value("ThreadingModel", &"Apartment")?;
-    } else {
-        ignore_missing(root.delete_subkey_all(clsid))?;
+    for id in [ADD_ID, SEPARATE_ID] {
+        let clsid = format!(r"CLSID\{id}");
+        if on {
+            let dll = env::current_exe()?.with_file_name("glasszip_shell.dll");
+            ensure!(dll.is_file(), "缺少右键菜单组件，请完整解压发布包。");
+            let k = root.create_subkey(format!(r"{clsid}\InprocServer32"))?.0;
+            k.set_value("", &dll.to_string_lossy().as_ref())?;
+            k.set_value("ThreadingModel", &"Apartment")?;
+        } else {
+            ignore_missing(root.delete_subkey_all(clsid))?;
+        }
+    }
+    if !on {
         ignore_missing(root.delete_subkey_all(icon_class))?;
     }
     verb(&root, "AllFilesystemObjects", "add", "添加到压缩包…", on)?;
+    verb(&root, "*", "separate", "分别解压到…", on)?;
     hkcu()
         .create_subkey(r"Software\GlassZip")?
         .0
