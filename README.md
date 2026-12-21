@@ -2,7 +2,7 @@
 
 GlassZip 是一款使用 Rust 编写的 Windows 压缩包管理器。它支持常见格式、压缩包浏览和文件预览，并提供可调节的实时玻璃外观。
 
-![GlassZip 深色玻璃界面与压缩包缩略图](docs/images/GlassZip-showcase.jpg)
+![GlassZip 深色玻璃界面与压缩包缩略图](docs/images/GlassZip-showcase.webp)
 
 > 展示图由 GlassZip v0.6.0 实际运行界面截取，包含深色主题、实时玻璃效果和格式缩略图。
 
