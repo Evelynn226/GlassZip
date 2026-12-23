@@ -1,7 +1,6 @@
 # GlassZip
 
-**Windows 11 上的玻璃质感压缩包管理器** · Rust · x64 · v0.7.1
-
+**Windows 11 上的玻璃质感压缩包管理器** · Rust · x64
 打开压缩包，按空格预览图片或文档，把需要的文件直接拖到桌面。想解压整个包，也可以在资源管理器里右键完成。
 
 ![GlassZip v0.7.1 深色玻璃窗口，网格中显示文件夹和四张山景插画缩略图](docs/images/GlassZip-showcase.jpg)
@@ -15,7 +14,7 @@
 
 ## 安装
 
-1. 从本仓库的 **Releases** 下载 `GlassZip-0.7.1-Setup-x64.exe`，选择安装目录。界面需要 Microsoft Edge WebView2 运行时。
+1. 从本仓库的 **Releases** 下载 `GlassZip-Setup-x64.exe`，选择安装目录。界面需要 Microsoft Edge WebView2 运行时。
 2. 按需勾选经典右键菜单和 Windows 11 新版右键菜单。新版菜单使用未签名的本地扩展包，注册时需要确认 Windows 管理员提示。
 3. 如需双击打开压缩包，在 GlassZip 的 **设置 → 系统集成 → 设置默认应用** 中选择要关联的格式。
 
@@ -75,6 +74,22 @@ GlassZip 自带压缩引擎，不随系统启动，不显示托盘图标。关�
 `--smart` 和 `--smart-delete` 每次处理一个压缩包，失败时返回非零退出码。后者会永久删除解压成功的源文件。
 
 </details>
+
+## 项目初衷
+>以图片查看器为例，市面上始终没有一款真正让我满意的软件。
+开源软件往往对 AVIF、JXL 等新一代图像格式的支持不够完善，尤其缺乏对 HDR 显示特性的完整支持。同时，部分软件在界面设计、交互细节和动画流畅度上也不尽如人意，还堆砌了许多日常高频使用中并不需要的功能。
+另一方面，一些闭源商业软件虽然具备不错的 HDR 显示能力，却让我难以接受其封闭的生态和收费模式。
+因此，我决定尝试使用 Rust，从零开始重新打造一系列自己高频使用的软件。
+我的理念很简单：不追求大而全，不盲目堆砌功能，只保留真正高频、实用的核心需求。 把更多精力放在性能、交互、视觉设计和细节打磨上。
+我希望做出来的软件足够简洁、足够流畅、足够美观。
+少一些不必要的功能，多一些恰到好处的体验。
+
+## 🎉同类轻量级Rust重写软件（完善中）
+- 剪贴板 https://github.com/Evelynn226/GlassClip
+- 性能监控浮窗 https://github.com/Evelynn226/GlassPulse
+- 文本代码编辑器 https://github.com/Evelynn226/GlassNote
+- 🌟全能图片查看器 https://github.com/Evelynn226/GlassImage
+- 🌟PDF、MD、EPUB三合一阅读器 https://github.com/Evelynn226/GlassReader
 
 ## 从源码构建
 
