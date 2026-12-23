@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1, Windows 11 x64. Per-user registration for local testing.
 [CmdletBinding()]
-param([switch]$Remove, [switch]$Check, [string]$PackageOnly)
+param([switch]$UninstallOwned, [switch]$Remove, [switch]$Check, [string]$PackageOnly)
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 if (!(Test-Path -LiteralPath (Join-Path $dir 'GlassZip.exe'))) {
@@ -30,6 +30,13 @@ if ($PackageOnly) {
     return
 }
 $pkg = Get-GlassZipMenu
+if ($UninstallOwned) {
+    if ($pkg) {
+        try { Test-GlassZipLocation $pkg } catch { return }
+        Remove-AppxPackage -Package $pkg.PackageFullName
+    }
+    return
+}
 if ($pkg) { Test-GlassZipLocation $pkg }
 if ($Remove) {
     Set-GlassZipDesktop '--unregister'

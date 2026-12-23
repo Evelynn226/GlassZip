@@ -1,6 +1,59 @@
 use super::*;
 use std::path::Path;
 
+#[test]
+fn background_smart_preserves_on_cancel_and_retries_password() -> Result<()> {
+    for (format, method) in [("zip", "Deflate"), ("7z", "LZMA2")] {
+        let (_d, mut pack) = setup();
+        pack.format = format.into();
+        pack.method = method.into();
+        pack.output.set_extension(format);
+        let archive = job("密码 abc").pack(&pack)?;
+        let args = [archive.to_string_lossy().into_owned()];
+        let mut cancelled = false;
+        assert!(
+            crate::background_extract(&args, true, |_, _, _| {
+                cancelled = true;
+                Ok(None)
+            })
+            .is_err()
+        );
+        assert!(cancelled && archive.is_file());
+        let mut attempts = 0;
+        crate::background_extract(&args, true, |path, retry, delete| {
+            assert_eq!(path, archive);
+            assert!(delete && path.is_file());
+            assert_eq!(retry, attempts > 0);
+            attempts += 1;
+            assert!(attempts <= 2);
+            Ok(Some(if retry { "密码 abc" } else { "wrong" }.to_string()))
+        })?;
+        assert_eq!(attempts, 2);
+        assert!(!archive.exists());
+        assert_eq!(
+            fs::read(_d.path().join("相册 文档 (2)/你好.txt"))?,
+            b"Hello!"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn background_smart_rejects_bad_input_without_prompting() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("损坏 密码.zip");
+    fs::write(&path, b"not a zip")?;
+    let arg = path.to_string_lossy().into_owned();
+    for args in [vec![], vec![arg.clone(), arg.clone()], vec![arg]] {
+        assert!(
+            crate::background_extract(&args, true, |_, _, _| panic!("unexpected password prompt"))
+                .is_err()
+        );
+        assert_eq!(fs::read(&path)?, b"not a zip");
+    }
+    Ok(())
+}
+
 fn job(password: &str) -> Job<'_> {
     static STOP: AtomicBool = AtomicBool::new(false);
     Job {

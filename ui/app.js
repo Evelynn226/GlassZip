@@ -143,7 +143,7 @@ function dismiss() {
   if (quitAfter) send('close');
 }
 $$('.dismiss').forEach((b) => (b.onclick = dismiss));
-click('back', dismiss);
+click('errorBack', dismiss);
 $('bar').onmousedown = (e) => {
   if (e.button === 0 && !e.target.closest('button')) send(e.detail === 2 ? 'max' : 'drag');
 };
@@ -175,6 +175,8 @@ function home() {
   show('home');
   show('browser', false);
   resetThumbnails();
+  endGesture();
+  backStack.length = forwardStack.length = 0;
   archive = null;
   secret = '';
   selected.clear();
@@ -379,11 +381,35 @@ $$('[data-sort]').forEach((b) => {
   b.dataset.label = b.textContent;
   b.onclick = () => sort(b.dataset.sort);
 });
-function enter(f) {
-  folder = f;
-  $('query').value = '';
-  render();
+const backStack = [], forwardStack = [];
+function locationSnapshot() {
+  return { folder, query: $('query').value, top: $('rows').scrollTop, current };
 }
+function navigateTo(place) {
+  folder = place.folder;
+  $('query').value = place.query || '';
+  render();
+  if (place.top) {
+    $('rows').scrollTop = place.top;
+    drawRows();
+  }
+  current = place.current || '';
+  highlight();
+  $('rows').focus({ preventScroll: true });
+}
+function enter(f) {
+  if (folder === f && !$('query').value) return;
+  backStack.push(locationSnapshot());
+  forwardStack.length = 0;
+  navigateTo({folder:f});
+}
+function travel(from, to) {
+  if (!archive || busy || modal || !from.length) return;
+  to.push(locationSnapshot());
+  navigateTo(from.pop());
+}
+click('navBack', () => travel(backStack, forwardStack));
+click('forward', () => travel(forwardStack, backStack));
 function up() {
   if (folder) enter(folder.split('/').slice(0, -1).join('/'));
 }
@@ -391,32 +417,37 @@ click('up', up);
 $('query').oninput = render;
 function updateSelection() {
   const count = selected.size;
-  $('all').checked = !!files.length && count === files.length;
-  $('all').indeterminate = count > 0 && count < files.length;
   text(
     'stats',
     files.length +
       ' 个项目　·　' +
       (count ? '已选 ' + count + ' 项' : '压缩包 ' + bytes(archive.bytes)) +
       (prefs.spacePreview
-        ? '　·　拖出以复制，空格预览，方向键切换'
-        : '　·　拖出以复制，双击进入文件夹或预览'),
+        ? '　·　空白处框选，拖出以复制，空格预览'
+        : '　·　空白处框选，拖出以复制，双击打开'),
   );
   $('smart').title = $('extract').title = count ? '仅解压所选项目' : '解压整个压缩包';
   $('smartDelete').disabled = !!count;
   text(
     'deleteHint',
     count
-      ? '请取消勾选。仅解压整个压缩包时可用。'
+      ? '请先取消选择。仅解压整个压缩包时可用。'
       : '整包解压成功后，永久删除原包及其分卷，不经过回收站。',
   );
 }
-$('all').onchange = () => {
-  selected = new Set($('all').checked ? files.map((f) => f.path) : []);
-  drawRows();
+function highlight() {
+  for (const row of $('rows').querySelectorAll('.item')) {
+    const path = row.dataset.path;
+    row.classList.toggle('current', current === path);
+    row.classList.toggle('selected', selected.has(path));
+    row.setAttribute('aria-selected', String(selected.has(path)));
+  }
   updateSelection();
-};
+}
 function render() {
+  endGesture();
+  $('navBack').disabled = !backStack.length;
+  $('forward').disabled = !forwardStack.length;
   const q = $('query').value.trim().toLowerCase(),
     prefix = folder ? folder + '/' : '';
   const rows = new Map();
@@ -513,7 +544,8 @@ function changeView(grid, size) {
   const host = $('rows');
   const old = layout();
   const anchor = Math.floor(host.scrollTop / old.height) * old.columns;
-  $('gridView').checked = grid;
+  endGesture();
+  prefs.gridView = grid;
   $('tileSize').value = size;
   apply(true);
   const { columns, height } = layout();
@@ -574,49 +606,123 @@ function endFileDrag() {
   $('brand').disabled = $('settings').disabled = false;
   pendingDrag = null;
 }
-$('rows').addEventListener('pointerdown', (e) => {
-  pendingDrag = null;
-  if (
-    e.button !== 0 ||
-    !e.isPrimary ||
-    e.pointerType === 'touch' ||
-    e.target.closest('input') ||
-    busy ||
-    modal
-  )
-    return;
+const viewport = $('rows');
+let box = null, frame = 0, suppressClick = false;
+function endGesture() {
+  const id = box?.id;
+  box = pendingDrag = null;
+  cancelAnimationFrame(frame);
+  frame = 0;
+  show('marquee', false);
+  if (id != null && viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id);
+}
+// Work in content coordinates. Rows outside the virtual DOM can be selected while scrolling.
+function paintBox() {
+  frame = 0;
+  if (!box?.moving) return;
+  const bounds = viewport.getBoundingClientRect();
+  const width = viewport.clientWidth, bottom = viewport.clientHeight;
+  const y = box.y - bounds.top;
+  const speed = y < 16 ? -Math.min(32, 16-y) : Math.max(0, Math.min(32, y-bottom+16));
+  const oldTop = viewport.scrollTop;
+  if (speed) viewport.scrollTop += speed;
+  const top = viewport.scrollTop;
+  const tip = top + Math.max(0, Math.min(bottom, y));
+  const x = Math.max(0, Math.min(width, box.x - bounds.left));
+  const left = Math.min(box.startX, x), right = Math.max(box.startX, x);
+  const low = Math.min(box.startY, tip), high = Math.max(box.startY, tip);
+  const visibleTop = Math.max(0, low - top);
+  Object.assign($('marquee').style, {
+    left: bounds.left + left + 'px', top: bounds.top + visibleTop + 'px',
+    width: right-left + 'px', height: Math.max(0, Math.min(bottom, high-top) - visibleTop) + 'px',
+  });
+  show('marquee');
+  const { columns, height } = layout();
+  const grid = prefs.gridView, cell = (width-16)/columns;
+  const first = Math.floor(low/height)*columns;
+  const end = Math.min(files.length, (Math.floor(high/height)+1)*columns);
+  selected = new Set(box.base);
+  current = '';
+  for (let i = first; i < end; i++) {
+    if (grid) {
+      const cx = 8 + i%columns*cell, cy = Math.floor(i/columns)*height;
+      if (cx+5 > right || cx+cell-5 < left || cy+5 > high || cy+height-5 < low) continue;
+    }
+    current = files[i].path;
+    selected.add(current);
+  }
+  highlight();
+  if (top !== oldTop) frame = requestAnimationFrame(paintBox);
+}
+viewport.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || busy || modal) return;
+  const rect = viewport.getBoundingClientRect();
+  const startX = e.clientX-rect.left, y = e.clientY-rect.top;
+  if (startX >= viewport.clientWidth || y >= viewport.clientHeight) return;
+  suppressClick = false;
   const row = e.target.closest('.row.item');
-  if (!row) return;
-  pendingDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, item: row.dataset.path };
-  row.setPointerCapture(e.pointerId);
-});
-$('rows').addEventListener('pointermove', (e) => {
-  const drag = pendingDrag;
-  if (!drag || drag.id !== e.pointerId) return;
-  if (!(e.buttons & 1)) {
-    pendingDrag = null;
+  const point = {id:e.pointerId, x:e.clientX, y:e.clientY};
+  if (row && !e.ctrlKey && !e.shiftKey &&
+      (selected.has(row.dataset.path) || e.target.closest('.media img, .media svg, .entry span'))) {
+    pendingDrag = {...point, item:row.dataset.path};
+    row.setPointerCapture(e.pointerId);
     return;
   }
-  if (Math.hypot(drag.x - e.clientX, drag.y - e.clientY) < 6) return;
-  pendingDrag = null;
+  box = {...point, startX, startY:y+viewport.scrollTop, base:e.ctrlKey || e.shiftKey ? selected : new Set()};
+  // Capture only once movement starts, so a click or double click still targets the item.
+  if (!row) viewport.setPointerCapture(e.pointerId);
+});
+viewport.addEventListener('pointermove', (e) => {
+  const drag = box || pendingDrag;
+  if (!drag || drag.id !== e.pointerId) return;
+  if (!(e.buttons & 1)) return endGesture();
+  if (!drag.moving && Math.hypot(drag.x-e.clientX, drag.y-e.clientY) < 5) return;
+  suppressClick = true;
   e.preventDefault();
+  if (box) {
+    if (!box.moving) viewport.setPointerCapture(e.pointerId);
+    Object.assign(box, {moving:true, x:e.clientX, y:e.clientY});
+    if (!frame) frame = requestAnimationFrame(paintBox);
+    return;
+  }
+  pendingDrag = null;
   const row = e.target.closest('.row.item');
   if (row?.hasPointerCapture(e.pointerId)) row.releasePointerCapture(e.pointerId);
   startFileDrag(drag.item);
 });
-for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  $('rows').addEventListener(event, (e) => {
-    if (pendingDrag?.id === e.pointerId) pendingDrag = null;
+viewport.addEventListener('pointerup', (e) => {
+  if (box?.id === e.pointerId && box.moving) {
+    box.x = e.clientX;
+    box.y = e.clientY;
+    cancelAnimationFrame(frame);
+    paintBox();
+  }
+  if ((box || pendingDrag)?.id === e.pointerId) endGesture();
+});
+for (const event of ['pointercancel', 'lostpointercapture']) {
+  viewport.addEventListener(event, (e) => {
+    if ((box || pendingDrag)?.id === e.pointerId) endGesture();
   });
 }
-function rangeSelect(index) {
+window.addEventListener('blur', endGesture);
+viewport.addEventListener('click', (e) => {
+  if (suppressClick) {
+    suppressClick = false;
+    e.stopPropagation();
+  } else if (!e.target.closest('.item') && !e.ctrlKey && !e.shiftKey) {
+    selected.clear();
+    current = '';
+    highlight();
+  }
+}, true);
+function rangeSelect(index, additive) {
   const from = files.findIndex((f) => f.path === current);
   if (from < 0) return false;
+  if (!additive) selected.clear();
   for (let i = Math.min(from, index); i <= Math.max(from, index); i++) selected.add(files[i].path);
   current = files[index].path;
   $('rows').focus({ preventScroll: true });
-  drawRows();
-  updateSelection();
+  highlight();
   return true;
 }
 
@@ -656,12 +762,11 @@ function drawRows() {
   for (let index = first; index < end; index++) {
     const f = files[index];
     const row = el('div', 'row item'),
-      check = el('input'),
       name = el('div', 'entry');
     row.classList.toggle('current', current === f.path);
-    check.type = 'checkbox';
-    check.checked = selected.has(f.path);
-    row.classList.toggle('selected', check.checked);
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(selected.has(f.path)));
+    row.classList.toggle('selected', selected.has(f.path));
     const isImage = !f.dir && imageRE.test(f.path);
     const ext = f.path.split('.').pop().toLowerCase();
     const media = el('div', 'media');
@@ -684,7 +789,7 @@ function drawRows() {
     }
     name.append(media, el('span', '', f.name));
     if (f.encrypted) name.append(icon('lock'));
-    row.append(check, name);
+    row.append(name);
     if (!grid)
       row.append(
         el('span', '', f.dir ? '—' : bytes(f.size)),
@@ -693,26 +798,22 @@ function drawRows() {
       );
     row.dataset.path = f.path;
     row.title = f.path + (f.method ? '　' + f.method : '') + '　·　拖出以复制';
-    check.onchange = () => {
-      current = f.path;
-      host.querySelector('.current')?.classList.remove('current');
-      row.classList.add('current');
-      host.focus({ preventScroll: true });
-      if (check.checked) selected.add(f.path);
-      else selected.delete(f.path);
-      row.classList.toggle('selected', check.checked);
-      updateSelection();
-    };
     row.onclick = (e) => {
-      if (busy || modal || e.target === check || e.detail >= 2) return;
-      if (e.shiftKey && rangeSelect(index)) return;
-      check.click();
+      if (busy || modal || e.detail >= 2) return;
+      if (e.shiftKey && rangeSelect(index, e.ctrlKey)) return;
+      const toggle = selected.has(f.path) && (e.ctrlKey || selected.size === 1);
+      if (!e.ctrlKey) selected.clear();
+      if (toggle) selected.delete(f.path);
+      else selected.add(f.path);
+      current = f.path;
+      host.focus({preventScroll:true});
+      highlight();
     };
-    row.ondblclick = (e) => {
-      if (busy || modal || e.target === check) return;
+    row.ondblclick = () => {
+      if (busy || modal) return;
       if (f.dir) enter(f.path);
       else if (canPreview(f)) preview(f);
-      else toast('勾选文件后，点击「解压到…」保存到本地');
+      else toast('选中文件后，点击「解压到…」保存到本地');
     };
     group.append(row);
   }
@@ -893,10 +994,11 @@ function populate() {
       if (typeof defaults[k] === 'boolean') $(k).checked = v;
       else $(k).value = v;
     }
-  apply(false);
+  apply(false, true);
 }
-function apply(save) {
+function apply(save, initial = false) {
   for (const k of Object.keys(defaults)) {
+    if (k === 'gridView') continue;
     const n = $(k);
     prefs[k] =
       typeof defaults[k] === 'boolean'
@@ -922,10 +1024,12 @@ function apply(save) {
   style.setProperty('--face', JSON.stringify(prefs.font));
   style.fontSize = prefs.size + 'px';
   if (archive) drawRows();
-  send('settings', { prefs, save });
-  send('state');
+  if (!initial) {
+    send('settings', { prefs, save });
+    send('state');
+  }
 }
-for (const k of Object.keys(defaults))
+for (const k of Object.keys(defaults).filter(id => $(id)))
   $(k).oninput = () => {
     apply(false);
     clearTimeout(saveTimer);
@@ -1022,20 +1126,23 @@ function renderVersions(m) {
     $('versions').append(row);
   }
 }
+let requestedFonts = false;
 click('settings', () => {
+  if (!requestedFonts) {
+    requestedFonts = true;
+    send('fonts');
+  }
   settingsTab(false);
   panel('prefs');
   send('state');
 });
-for (const k of ['shell', 'startup'])
-  $(k).onchange = () => {
-    send(k, { enabled: $(k).checked });
-    $(k).checked = !$(k).checked;
-  };
+$('shell').onchange = () => {
+  send('shell', { enabled: $('shell').checked });
+  $('shell').checked = !$('shell').checked;
+};
 click('defaults', () => send('defaults'));
 function integration(m) {
   $('shell').checked = m.shell;
-  $('startup').checked = m.startup;
 }
 function drag(paths) {
   if (busy || !paths.length) return;
@@ -1045,19 +1152,30 @@ function drag(paths) {
     chooseArchives(paths);
   else pack(paths);
 }
+let presented = false, glassPoll;
+function present() {
+  if (presented) return;
+  presented = true;
+  send('present');
+}
 window.receive = (m) => {
   switch (m.type) {
+    case 'fonts':
+      for (const name of m.fonts) $('fontList').append(new Option(name, name));
+      break;
     case 'init':
       systemDark = m.dark;
       prefs = { ...defaults, ...m.prefs };
       populate();
       integration(m);
-      for (const name of m.fonts) $('fontList').append(new Option(name, name));
       recent(m.recent);
       if (prefs.autoCheck && !m.mode) send('checkVersions', { automatic: true });
       text('engine', m.engine ? '就绪' : '缺少 engine 组件，请完整解压安装包');
       $('engine').classList.toggle('missing', !m.engine);
-      setTimeout(() => send('state'), 300);
+      // A slow graphics driver must not keep the window cloaked indefinitely.
+      setTimeout(present, 180);
+      if (m.glassStatus) window.receive(m.glassStatus);
+      else send('state');
       setInterval(() => {
         if (!document.hidden && (prefs.glass || prefs.theme === 'system')) send('state');
       }, 3000);
@@ -1086,6 +1204,12 @@ window.receive = (m) => {
       recent(m.items);
       break;
     case 'glass': {
+      clearTimeout(glassPoll);
+      if (m.state === 'starting') {
+        glassPoll = setTimeout(() => send('state'), presented ? 55 : 16);
+      } else if (!presented) {
+        requestAnimationFrame(() => requestAnimationFrame(present));
+      }
       const live = m.state === 'running';
       document.body.classList.toggle('solid', !live);
       if (systemDark !== m.dark) {
@@ -1196,7 +1320,8 @@ window.receive = (m) => {
       text('archiveName', base(m.path));
       $('archiveName').title = m.path;
       send('recent', { path: m.path, bytes: m.bytes, time: Date.now() });
-      enter('');
+      backStack.length = forwardStack.length = 0;
+      navigateTo({folder:''});
       break;
     case 'preview':
       secret = busy.password;
@@ -1255,6 +1380,12 @@ window.receive = (m) => {
   }
 };
 document.addEventListener('keydown', (e) => {
+  if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.isComposing && archive && !modal &&
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    $(e.key === 'ArrowLeft' ? 'navBack' : 'forward').click();
+    return;
+  }
   if (e.isComposing || e.altKey || e.metaKey || busy?.op === 'dragOut') return;
   const typing = e.target.matches(
     'input:not([type=checkbox]),select,textarea,[contenteditable=true]',
@@ -1304,7 +1435,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (!$('smartMenu').hidden) smartMenu(false);
+    if (box) endGesture();
+    else if (!$('smartMenu').hidden) smartMenu(false);
     else if (modal) dismiss();
     else if (archive) home();
     return;
@@ -1315,8 +1447,8 @@ document.addEventListener('keydown', (e) => {
   if (modal) return;
   if (archive && !typing && e.ctrlKey && e.key.toLowerCase() === 'a') {
     e.preventDefault();
-    $('all').checked = true;
-    $('all').onchange();
+    selected = new Set(files.map(f => f.path));
+    highlight();
     $('rows').focus({ preventScroll: true });
     return;
   }

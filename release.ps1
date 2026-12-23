@@ -1,13 +1,17 @@
 # Run from Windows PowerShell or PowerShell 7, in an x64 Rust/MSVC development environment.
-param([switch]$KeepMenuDll)
+param([switch]$KeepMenuDll, [string]$InnoCompiler, [switch]$InstallerOnly)
 $ErrorActionPreference='Stop'
+if ($InstallerOnly -and !$InnoCompiler) { throw 'Specify -InnoCompiler for the installer.' }
 Push-Location $PSScriptRoot
 try {
     cargo build --workspace --release --locked
     if ($LASTEXITCODE) {throw 'Rust build failed.'}
-    if (!(Test-Path -LiteralPath 'dist/GlassZip.Menu.msix')) { & ./package-menu.ps1 }
+    & ./package-menu.ps1
     $files = @('Install-Menu.cmd','Remove-Menu.cmd','Install-Menu.ps1','README.md','THIRD-PARTY-NOTICES.txt')
     Copy-Item -LiteralPath $files -Destination 'dist' -Force
+    New-Item -ItemType Directory -Force -Path 'dist/docs/images' | Out-Null
+    Copy-Item -LiteralPath 'docs/images/GlassZip-showcase.jpg' -Destination 'dist/docs/images' -Force
+    $files += 'docs/images/GlassZip-showcase.jpg'
     foreach ($bin in 'GlassZip.exe','glasszip_icons.dll','glasszip_shell.dll') {
         $dest = Join-Path 'dist' $bin
         if ($KeepMenuDll -and $bin -in 'glasszip_shell.dll','glasszip_icons.dll' -and (Test-Path -LiteralPath $dest)) { continue }
@@ -22,6 +26,11 @@ try {
     $standard = @('engine/standard/7z.exe','engine/standard/7z.dll','engine/standard/License.txt')
     Copy-Item -LiteralPath $standard -Destination 'dist/engine/standard' -Force
     $components += $standard
+    if ($InnoCompiler) {
+        & $InnoCompiler /Q 'installer/GlassZip.iss'
+        if ($LASTEXITCODE) {throw 'Installer build failed.'}
+    }
+    if ($InstallerOnly) { return }
     $files += @('GlassZip.exe','glasszip_icons.dll','glasszip_shell.dll','GlassZip.Menu.msix') + $components
     $version = (Get-Item -LiteralPath 'dist/GlassZip.exe').VersionInfo.ProductVersion
     $zip = "GlassZip-$version-win-x64.zip"

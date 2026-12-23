@@ -60,23 +60,27 @@
         </div>
         <div class="glass explorer">
           <div class="tools">
+            <div class="navigation">
+              <button class="flat icon" id="navBack" title="后退 · Alt + ←" aria-label="后退" disabled><i data-i="left"></i></button>
+              <button class="flat icon" id="forward" title="前进 · Alt + →" aria-label="前进" disabled><i data-i="right"></i></button>
+            </div>
             <button class="flat icon" id="up" title="上一级"><i data-i="up"></i></button>
             <div id="crumb"></div>
             <label class="search"
               ><i data-i="search"></i><input id="query" placeholder="搜索包内文件" type="search"
             /></label>
             <div class="view-switch" role="group" aria-label="视图">
-              <input type="checkbox" id="gridView" hidden />
               <button id="viewList" class="flat icon" title="列表视图" aria-label="列表视图"><i data-i="list"></i></button>
               <button id="viewGrid" class="flat icon" title="网格视图 · 显示图片缩略图" aria-label="网格视图"><i data-i="grid"></i></button>
             </div>
           </div>
           <div class="row head">
-            <input id="all" type="checkbox" title="全选" /><button data-sort="name">名称</button
+            <button data-sort="name">名称</button
             ><button data-sort="size">大小</button><button data-sort="method">压缩方式</button
             ><button data-sort="modified">修改时间</button>
           </div>
-          <div id="rows" tabindex="0" aria-label="包内文件"></div>
+          <div id="rows" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="包内文件"></div>
+          <div id="marquee" hidden></div>
           <div class="browser-status">
             <div id="stats"></div>
             <div id="gridZoom" hidden title="缩略图大小 · Ctrl + 滚轮">
@@ -205,10 +209,6 @@
             ><input id="shell" type="checkbox" class="switch"
           /></label>
           <p class="hint">新电脑首次启用 Windows 11 新版菜单，请运行安装目录中的 Install-Menu.cmd。</p>
-          <label class="line"
-            >开机静默启动到托盘<span class="spacer"></span
-            ><input id="startup" type="checkbox" class="switch"
-          /></label>
           <div class="line">
             <div>
               双击打开压缩包
@@ -287,7 +287,7 @@
           <h2>操作未完成</h2>
           <p id="problem"></p>
         </div>
-        <div class="actions"><button id="back" class="primary">返回</button></div>
+        <div class="actions"><button id="errorBack" class="primary">返回</button></div>
       </div>
       <div id="preview" hidden>
         <div class="title">

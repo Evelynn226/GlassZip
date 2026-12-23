@@ -36,6 +36,9 @@ fn main() -> Result<()> {
                 CLSCTX_LOCAL_SERVER
             };
             let menu: IExplorerCommand = CoCreateInstance(&id, None, ctx)?;
+            let icon = menu.GetIcon(&items)?;
+            println!("Shell executable: {}", icon.to_string().unwrap());
+            CoTaskMemFree(Some(icon.0.cast()));
             let title = |c: &IExplorerCommand| -> Result<String> {
                 let p = c.GetTitle(&items)?;
                 let s = p.to_string().unwrap();
@@ -59,6 +62,8 @@ fn main() -> Result<()> {
                     println!("  {} [{}]", title(&c)?, c.GetState(&items, false)?);
                     if c.GetCanonicalName()? == ADD {
                         add = c;
+                    } else if mode == "test-smart" && title(&c)? == "智能解压" {
+                        c.Invoke(&items, None)?;
                     }
                 }
             }

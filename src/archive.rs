@@ -57,6 +57,15 @@ pub struct Pack {
     pub level: u8,
     pub hide: bool,
 }
+#[derive(Debug)]
+pub struct PasswordRequired;
+impl std::fmt::Display for PasswordRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("需要密码或密码不正确，请重新输入")
+    }
+}
+impl std::error::Error for PasswordRequired {}
+
 pub struct Job<'a> {
     pub stop: &'a AtomicBool,
     pub progress: &'a (dyn Fn(u8) + Sync),
@@ -277,8 +286,16 @@ impl Job<'_> {
                 .map_err(|_| anyhow::anyhow!("无法读取结果"))??;
             ensure!(bytes.len() <= LIMIT, "列表或预览超过 64 MiB 限制");
             if !status.success() {
-                if err.to_lowercase().contains("password") || err.contains("密码") {
-                    bail!("需要密码或密码不正确，请重新输入");
+                // The engine echoes file paths in diagnostics. A name containing
+                // "password" or "密码" is not evidence that the file is encrypted.
+                let message = err.to_lowercase();
+                if message.contains("wrong password")
+                    || message.contains("incorrect password")
+                    || message.contains("password is incorrect")
+                    || message.contains("密码错误")
+                    || message.contains("密码不正确")
+                {
+                    bail!(PasswordRequired);
                 }
                 let reason = match status.code() {
                     Some(1) => "部分文件无法读取，请检查文件占用和访问权限",

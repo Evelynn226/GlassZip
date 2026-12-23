@@ -1,6 +1,6 @@
 [package]
 name = "GlassZip"
-version = "0.6.0"
+version = "0.7.1"
 edition = "2024"
 description = "GlassZip · Windows 玻璃压缩包管理器"
 
@@ -21,7 +21,7 @@ quick-xml = "0.42"
 anyhow = "1"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp","ico"] }
-rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "ef1bb6a6e28c8a36db47745cf823df3bd2cbafc5" }
+rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "b4c8f759d0224470543a39e00e73caa3fb33f45c" }
 rfd = "0.18"
 serde = {version="1", features=["derive"]}
 serde_json = "1"

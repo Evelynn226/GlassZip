@@ -172,7 +172,12 @@ pub(super) fn extract_utf8(
             drop(raw);
             let src = archive
                 .by_index_decrypt(i, job.password.as_bytes())
-                .context("无法解压，请检查密码")?;
+                .map_err(|error| match error {
+                    zip::result::ZipError::InvalidPassword => {
+                        anyhow::Error::new(super::PasswordRequired)
+                    }
+                    other => anyhow::Error::new(other),
+                })?;
             fs::create_dir_all(path.parent().context("无效路径")?)?;
             transfer(job, src, File::create_new(path)?, size)?;
         }

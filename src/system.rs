@@ -3,17 +3,15 @@ use anyhow::{Context, Result, ensure};
 use std::{
     env, fs, io,
     path::PathBuf,
-    process::Command,
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
+    Foundation::HWND,
     System::LibraryLoader::GetModuleHandleW,
     UI::{Shell::*, WindowsAndMessaging::*},
 };
 use winreg::{RegKey, enums::*};
 
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const CLASSES: &str = r"Software\Classes";
 const REGISTERED: &str = r"Software\RegisteredApplications";
 const CAP: &str = r"Software\GlassZip\Capabilities";
@@ -88,20 +86,12 @@ fn ignore_missing(r: io::Result<()>) -> io::Result<()> {
         other => other,
     }
 }
-pub fn startup(on: bool) -> Result<()> {
-    let key = hkcu().create_subkey(RUN)?.0;
-    if on {
-        key.set_value("GlassZip", &format!("{} --silent", exe()?))?;
-    } else {
-        ignore_missing(key.delete_value("GlassZip"))?;
+// A portable copy or another installation may now own these registrations.
+pub fn uninstall_owned() -> Result<()> {
+    if registered() {
+        integrate(false)?;
     }
     Ok(())
-}
-pub fn startup_on() -> bool {
-    hkcu()
-        .open_subkey(RUN)
-        .and_then(|k| k.get_value::<String, _>("GlassZip"))
-        .is_ok()
 }
 pub fn registered() -> bool {
     hkcu()
@@ -268,120 +258,71 @@ pub fn defaults() -> Result<()> {
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
-const TRAY: u32 = WM_APP + 41;
-fn notify(hwnd: HWND, action: u32) -> bool {
-    unsafe {
-        let mut icon = NOTIFYICONDATAW {
-            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: hwnd,
-            uID: 1,
-            uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
-            uCallbackMessage: TRAY,
-            hIcon: LoadIconW(GetModuleHandleW(null()), std::ptr::without_provenance(1)),
-            ..Default::default()
-        };
-        let tip = wide("GlassZip · 单击打开");
-        icon.szTip[..tip.len()].copy_from_slice(&tip);
-        Shell_NotifyIconW(action, &icon) != 0
-    }
+
+struct PasswordPrompt {
+    file: Vec<u16>,
+    hint: Vec<u16>,
+    value: String,
 }
-unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
+
+// DialogBoxParamW is synchronous and keeps the prompt on the caller's stack.
+unsafe extern "system" fn password_proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
     unsafe {
         match msg {
-            TRAY => {
-                let mut choice = 0;
-                match l as u32 {
-                    WM_LBUTTONUP => choice = 1,
-                    WM_RBUTTONUP => {
-                        let menu = CreatePopupMenu();
-                        AppendMenuW(menu, MF_STRING, 1, wide("打开 GlassZip").as_ptr());
-                        AppendMenuW(menu, MF_STRING, 2, wide("添加到压缩包…").as_ptr());
-                        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                        AppendMenuW(menu, MF_STRING, 3, wide("退出托盘").as_ptr());
-                        let mut pt = POINT::default();
-                        GetCursorPos(&mut pt);
-                        SetForegroundWindow(hwnd);
-                        choice = TrackPopupMenu(
-                            menu,
-                            TPM_RIGHTBUTTON | TPM_RETURNCMD,
-                            pt.x,
-                            pt.y,
-                            0,
-                            hwnd,
-                            null(),
-                        );
-                        DestroyMenu(menu);
-                    }
-                    _ => {}
+            WM_INITDIALOG => {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, l);
+                let prompt = &*(l as *const PasswordPrompt);
+                SetDlgItemTextW(hwnd, 1001, prompt.file.as_ptr());
+                SetDlgItemTextW(hwnd, 1002, prompt.hint.as_ptr());
+            }
+            WM_COMMAND if w as u16 == IDOK as u16 => {
+                let mut buf = [0u16; 514];
+                let n = GetDlgItemTextW(hwnd, 1003, buf.as_mut_ptr(), buf.len() as i32);
+                let value = String::from_utf16_lossy(&buf[..n as usize]);
+                if value.is_empty() || value.len() > 512 {
+                    SetDlgItemTextW(hwnd, 1002, wide("请输入有效密码（最多 512 字节）").as_ptr());
+                    return 1;
                 }
-                if choice == 3 {
-                    DestroyWindow(hwnd);
-                } else if (choice == 1 || choice == 2)
-                    && let Ok(path) = env::current_exe()
-                {
-                    let mut cmd = Command::new(path);
-                    if choice == 2 {
-                        cmd.arg("--add");
-                    }
-                    let _ = cmd.spawn();
-                }
-                0
+                let prompt = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut PasswordPrompt;
+                (*prompt).value = value;
+                EndDialog(hwnd, IDOK as isize);
             }
-            WM_DESTROY => {
-                notify(hwnd, NIM_DELETE);
-                PostQuitMessage(0);
-                0
+            WM_COMMAND if w as u16 == IDCANCEL as u16 => {
+                EndDialog(hwnd, IDCANCEL as isize);
             }
-            _ if msg >= 0xc000
-                && msg == RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) =>
-            {
-                notify(hwnd, NIM_ADD);
-                0
-            }
-            _ => DefWindowProcW(hwnd, msg, w, l),
+            _ => return 0,
         }
     }
+    1
 }
-// Separate hidden message window. No WebView or glass capture runs at sign-in.
-pub fn silent() -> Result<()> {
-    unsafe {
-        let class = wide("GlassZip.Tray.1");
-        if !FindWindowW(class.as_ptr(), null()).is_null() {
-            return Ok(());
-        }
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(tray_proc),
-            hInstance: GetModuleHandleW(null()),
-            lpszClassName: class.as_ptr(),
-            ..Default::default()
-        };
-        ensure!(RegisterClassW(&wc) != 0, "无法注册托盘窗口");
-        let hwnd = CreateWindowExW(
-            0,
-            class.as_ptr(),
-            null(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            null_mut(),
-            null_mut(),
-            wc.hInstance,
-            null(),
-        );
-        ensure!(!hwnd.is_null(), "无法创建托盘窗口");
-        for _ in 0..10 {
-            if notify(hwnd, NIM_ADD) {
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-                    TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                return Ok(());
+
+pub fn ask_password(path: &std::path::Path, retry: bool, delete: bool) -> Result<Option<String>> {
+    let hint = if retry {
+        "密码不正确，请重新输入"
+    } else {
+        "请输入压缩包密码"
+    };
+    let mut prompt = PasswordPrompt {
+        file: wide(&path.to_string_lossy()),
+        hint: wide(&format!(
+            "{hint}{}",
+            if delete {
+                "（成功后永久删除原包）"
+            } else {
+                ""
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
-        }
-        anyhow::bail!("系统通知区域不可用")
-    }
+        )),
+        value: String::new(),
+    };
+    let result = unsafe {
+        DialogBoxParamW(
+            GetModuleHandleW(null()),
+            std::ptr::without_provenance(201),
+            null_mut(),
+            Some(password_proc),
+            (&mut prompt as *mut PasswordPrompt) as isize,
+        )
+    };
+    ensure!(result != -1, "无法显示密码输入框");
+    Ok((result == IDOK as isize).then_some(prompt.value))
 }

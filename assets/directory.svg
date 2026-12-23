@@ -1,0 +1,18 @@
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="tab" x1=".3" y1="0" x2=".7" y2=".8">
+      <stop stop-color="#6ff6d3"/><stop offset=".47" stop-color="#18b6ac"/><stop offset="1" stop-color="#006987"/>
+    </linearGradient>
+    <linearGradient id="cover" x1=".18" y1=".08" x2=".78" y2="1">
+      <stop stop-color="#84f9dc"/><stop offset=".47" stop-color="#37d5c0"/><stop offset="1" stop-color="#0597ad"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#c3fff2"/><stop offset="1" stop-color="#19b6bf" stop-opacity=".4"/>
+    </linearGradient>
+  </defs>
+  <path d="M15 58q0-23 23-23h49q12 0 20 9l12 12h99q23 0 23 23v113q0 29-29 29H44q-29 0-29-29Z" fill="url(#tab)"/>
+  <rect x="33" y="69" width="190" height="107" rx="13" fill="#c7fff1"/>
+  <rect x="26" y="80" width="204" height="107" rx="13" fill="#f7ffff"/>
+  <path d="M8 115Q6 96 27 96h202q21 0 19 19l-9 87q-2 21-24 21H41q-22 0-24-21Z" fill="url(#cover)" stroke="url(#rim)" stroke-width="2.5"/>
+  <path d="M23 208q5 11 19 11h171q18 0 21-16l7-72Q198 203 23 208" fill="#007ea8" opacity=".13"/>
+</svg>

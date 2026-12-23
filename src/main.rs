@@ -52,9 +52,14 @@ fn main() {
         mode.truncate(mode.len() - "-stdin".len());
     }
     let r = match mode.as_str() {
-        "--silent" => system::silent(),
+        "--smart" | "--smart-delete" => {
+            background_extract(&args, mode == "--smart-delete", system::ask_password)
+        }
+        // Ignore legacy startup shortcuts without opening a window.
+        "--silent" => return,
         "--register" => system::integrate(true),
-        "--unregister" => system::integrate(false).and_then(|_| system::startup(false)),
+        "--uninstall-owned" => system::uninstall_owned(),
+        "--unregister" => system::integrate(false),
         _ => run(mode, args),
     };
     if let Err(e) = r {
@@ -74,8 +79,38 @@ fn main() {
 fn mode_is_visible() -> bool {
     !matches!(
         env::args().nth(1).as_deref(),
-        Some("--silent" | "--register" | "--unregister")
+        Some("--smart" | "--smart-delete" | "--register" | "--unregister" | "--uninstall-owned")
     )
+}
+
+// Explorer and custom commands share this entry point. Never start Tao,
+// WebView2 or the glass renderer for a background job.
+fn background_extract(
+    args: &[String],
+    delete: bool,
+    mut prompt: impl FnMut(&Path, bool, bool) -> Result<Option<String>>,
+) -> Result<()> {
+    let [arg] = args else {
+        bail!("智能解压仅支持单个压缩包")
+    };
+    ensure!(!arg.is_empty(), "未指定压缩包");
+    let path = std::path::absolute(arg)?;
+    let stop = AtomicBool::new(false);
+    let mut password = String::new();
+    loop {
+        let job = archive::Job {
+            stop: &stop,
+            progress: &|_| {},
+            password: &password,
+        };
+        match job.smart(&path, None, delete) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.is::<archive::PasswordRequired>() => {
+                password = prompt(&path, !password.is_empty(), delete)?.context("已取消解压")?;
+            }
+            Err(e) => return Err(e).with_context(|| format!("智能解压失败：{}", path.display())),
+        }
+    }
 }
 
 fn html() -> String {
@@ -86,10 +121,6 @@ fn html() -> String {
         .map(|(ext, png)| (ext, STANDARD.encode(png)))
         .collect::<std::collections::BTreeMap<_, _>>();
     include_str!("../ui/index.html")
-        .replace(
-            "DIR_PNG",
-            &STANDARD.encode(include_bytes!("../assets/directory.png")),
-        )
         .replace("APP_VERSION", env!("CARGO_PKG_VERSION"))
         .replace("/*STYLE*/", include_str!("../ui/app.css"))
         .replace("<!--FOLDER-->", include_str!("../assets/folder.svg"))
@@ -101,6 +132,10 @@ fn html() -> String {
             ),
         )
         .replace("/*SCRIPT*/", include_str!("../ui/app.js"))
+        .replace(
+            "DIR_PNG",
+            &STANDARD.encode(include_bytes!("../assets/directory.png")),
+        )
         .replace(
             "/*FORMAT_ICONS*/ {}",
             &serde_json::to_string(&icons).unwrap(),
@@ -327,30 +362,16 @@ fn action(win: &Window, v: &Value) -> Result<Value> {
         }
         "state" => return Ok(status(hwnd)),
         "recent" => return remember(v),
-        "startup" => {
-            let enabled = v["enabled"] == true;
-            system::startup(enabled)?;
-            if enabled {
-                Command::new(env::current_exe()?).arg("--silent").spawn()?;
-            }
-            return Ok(
-                json!({"type":"integration","startup":system::startup_on(),"shell":system::registered()}),
-            );
-        }
         "shell" => {
             system::integrate(v["enabled"] == true)?;
-            return Ok(
-                json!({"type":"integration","startup":system::startup_on(),"shell":system::registered()}),
-            );
+            return Ok(json!({"type":"integration","shell":system::registered()}));
         }
         "defaults" => {
             if !system::registered() {
                 system::integrate(true)?;
             }
             system::defaults()?;
-            return Ok(
-                json!({"type":"integration","startup":system::startup_on(),"shell":system::registered()}),
-            );
+            return Ok(json!({"type":"integration","shell":system::registered()}));
         }
         "reveal" => {
             let path = Path::new(get(v, "path"));
@@ -367,6 +388,20 @@ fn action(win: &Window, v: &Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
+// Let the desktop compositor prepare both layers without exposing an empty WebView.
+fn cloak(hwnd: isize, enabled: bool) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
+    let flag = i32::from(enabled);
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd as _,
+            DWMWA_CLOAK as u32,
+            (&flag as *const i32).cast(),
+            4,
+        ) >= 0
+    }
+}
+
 fn run(mode: String, args: Vec<String>) -> Result<()> {
     let data = system::data()?;
     let prefs = read_json(data.join("look.json"));
@@ -378,7 +413,7 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
         .with_transparent(true)
         .with_no_redirection_bitmap(true)
         .with_drag_and_drop(false)
-        .with_visible(true)
+        .with_visible(false)
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_min_inner_size(LogicalSize::new(700., 510.));
     if let Some(m) = event_loop.primary_monitor() {
@@ -405,7 +440,29 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
             4,
         );
     }
+    let cloaked = cloak(hwnd, true);
+    if cloaked {
+        rf_glass::set_opening(hwnd, true);
+        win.set_visible(true);
+    }
+    glass(hwnd, &prefs);
     let proxy = event_loop.create_proxy();
+    // A double-click can read the directory while WebView2 starts. Only reuse
+    // this job for the initial, password-free list of the very same path.
+    let mut preload = if mode.is_empty() && args.len() == 1 {
+        let request = json!({"op":"list","path":args[0],"password":""});
+        let job = request.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let token = stop.clone();
+        let tx = proxy.clone();
+        Some((
+            request,
+            stop,
+            thread::spawn(move || work(&job, &token, &tx)),
+        ))
+    } else {
+        None
+    };
     let ipc = proxy.clone();
     let drag = proxy.clone();
     thread::spawn(drag_out::sweep);
@@ -471,6 +528,8 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
     let mut updating = false;
     let mut closing = false;
     let mut ready = false;
+    let mut opening = true;
+    let mut pending_dialog = None;
     let handler = move |event: Event<'_, Message>,
                         _: &tao::event_loop::EventLoopWindowTarget<Message>,
                         flow: &mut ControlFlow| {
@@ -556,15 +615,37 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
 
                     "ready" if !ready => {
                         ready = true;
-                        win.set_visible(true);
-                        glass(hwnd, &prefs);
+                        // Reading recent.json is local. Do not stat paths on sleeping or offline drives.
+                        let recent = read_json(data.join("recent.json"));
                         let backend = archive::ready();
                         send(
                             &web,
                             json!({"type":"init","mode":mode,"args":args,"prefs":prefs,
-                        "engine":backend,"dark":system::dark(),"fonts":system::fonts(),"recent":recent().unwrap_or_default(),
-                        "startup":system::startup_on(),"shell":system::registered()}),
+                        "engine":backend,"dark":system::dark(),"recent":recent,"glassStatus":status(hwnd),
+                        "shell":system::registered()}),
                         );
+                    }
+                    "fonts" => {
+                        let tx = proxy.clone();
+                        thread::spawn(move || {
+                            let _ = tx.send_event(Message::Reply(
+                                json!({"type":"fonts","fonts":system::fonts()}),
+                            ));
+                        });
+                    }
+                    "dialog" if opening => pending_dialog = Some(v),
+                    "present" if opening => {
+                        opening = false;
+                        if cloaked {
+                            cloak(hwnd, false);
+                            rf_glass::set_opening(hwnd, false);
+                        } else {
+                            win.set_visible(true);
+                        }
+                        rf_glass::shown(hwnd);
+                        if let Some(request) = pending_dialog.take() {
+                            send(&web, dialog(&win, &request));
+                        }
                     }
                     "close" | "cancel" => {
                         closing = get(&v, "op") == "close";
@@ -579,11 +660,25 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                         if active.is_some() {
                             return;
                         }
-                        let stop = Arc::new(AtomicBool::new(false));
+                        let (stop, pending) = match preload.take() {
+                            Some((request, stop, handle)) if request == v => (stop, Some(handle)),
+                            other => {
+                                if let Some((_, token, _)) = other {
+                                    token.store(true, Ordering::Relaxed);
+                                }
+                                (Arc::new(AtomicBool::new(false)), None)
+                            }
+                        };
                         active = Some(stop.clone());
                         let tx = proxy.clone();
                         thread::spawn(move || {
-                            let reply = work(&v, &stop, &tx).unwrap_or_else(fail);
+                            let reply = match pending {
+                                Some(handle) => handle
+                                    .join()
+                                    .unwrap_or_else(|_| Err(anyhow::anyhow!("目录读取失败"))),
+                                None => work(&v, &stop, &tx),
+                            }
+                            .unwrap_or_else(fail);
                             let _ = tx.send_event(Message::Done(reply));
                         });
                     }
@@ -615,4 +710,19 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
         }
     };
     event_loop.run(handler)
+}
+
+#[test]
+fn browser_assets_are_embedded() {
+    let page = html();
+    for token in [
+        "DIR_PNG",
+        "LOGO_PNG",
+        "APP_VERSION",
+        "/*FORMAT_ICONS*/",
+        "/*SCRIPT*/",
+    ] {
+        assert!(!page.contains(token), "unresolved resource: {token}");
+    }
+    assert!(page.contains("folderIcon.src = 'data:image/png;base64,iVBOR"));
 }
