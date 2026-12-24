@@ -85,11 +85,11 @@ GlassZip 自带压缩引擎，不随系统启动，不显示托盘图标。关�
 少一些不必要的功能，多一些恰到好处的体验。
 
 ## 🎉同类轻量级Rust重写软件（完善中）
-- 剪贴板 https://github.com/Evelynn226/GlassClip
-- 性能监控浮窗 https://github.com/Evelynn226/GlassPulse
-- 文本代码编辑器 https://github.com/Evelynn226/GlassNote
-- 🌟全能图片查看器 https://github.com/Evelynn226/GlassImage
-- 🌟PDF、MD、EPUB三合一阅读器 https://github.com/Evelynn226/GlassReader
+- [GlassClip](https://github.com/Evelynn226/GlassClip) 剪贴板 
+- [GlassPulse](https://github.com/Evelynn226/GlassPulse) 性能监控浮窗
+- [GlassNote](https://github.com/Evelynn226/GlassNote) 文本代码编辑器
+- 🌟 [GlassImage](https://github.com/Evelynn226/GlassImage) 全能图片查看器
+- 🌟 [GlassReader](https://github.com/Evelynn226/GlassReader) PDF、MD、EPUB三合一阅读器
 
 ## 从源码构建
 
