@@ -22,12 +22,6 @@
 
 假如你只想找上图里那张紫色的「月夜」，打开 `山海图集.zip`，选中缩略图按 **空格** 看大图。再按一次空格回到网格，把图片拖到桌面就好。即使它藏在另一个 ZIP 里，也可以双击进去找。
 
-## 项目初衷
-
-收到一份素材包，往往要先弄清楚里面有什么，才知道哪些文件值得留下。为找一张图就把整个包解开，下载目录里很快会多出一堆临时文件夹。
-
-GlassZip 把看图、读文档、查找文件放在同一个窗口里。需要整包解压时，资源管理器的右键菜单就能完成。关闭窗口后程序退出，不在托盘常驻，也不开机自启。
-
 ## 安装
 
 1. 在 **Windows 11 x64** 上运行 [GlassZip-0.8.0-Setup-x64.exe](https://github.com/Evelynn226/GlassZip/releases/download/0.8.0/GlassZip-0.8.0-Setup-x64.exe)，选择安装位置。程序自带压缩引擎，界面需要 [WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/)。
