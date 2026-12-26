@@ -1383,3 +1383,52 @@ progress {
   flex-wrap: wrap;
 }
 .explorer:has(#rows.tiles) .head { display: none; }
+
+/* Archive layers, password library and Explorer's compact job window. */
+#archiveName.nested { cursor: pointer; color:var(--accent); }
+#treeExtract { justify-content:flex-start; padding:0 11px; }
+#prefs #defaultView { width: 11em; margin:0; }
+#vaultPrefs .hint { margin:8px 0 14px; line-height:1.65; }
+.vaultEdit { padding:14px; border-radius:14px; background:#76968b14; border:1px solid var(--line); margin:18px 0; }
+.vaultEdit input+input { margin:10px 0; }
+.vaultRow { border-bottom:1px solid var(--line); padding:6px 0; }
+.vaultRow strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.vaultRow button:last-child { color:#b53040; }
+.dark .vaultRow button:last-child { color:#ffa6b0; }
+#passPick { margin:0 0 12px; }
+#rememberLine { margin:14px 0 0; font-size:.91em; }
+#encryption .check { white-space:nowrap; }
+.jobHeader { display:flex; align-items:center; gap:10px; }
+.jobHeader img { width:27px; height:27px; }
+#jobTitle { font-size:1.13rem; margin:0; }
+#busy #jobPath { color:var(--muted); margin:12px 0 15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#busy .line { margin:12px 0 0; }
+#busy #percent { font-variant-numeric:tabular-nums; font-weight:600; }
+#busy #cancel { height:32px; min-width:76px; font-size:.93em; }
+#busy progress { appearance:none; display:block; height:9px; background:none; margin:0; border:0; }
+#busy progress::-webkit-progress-bar { background:#53756f38; border-radius:8px; overflow:hidden; }
+.dark #busy progress::-webkit-progress-bar { background:#ffffff25; }
+#busy progress::-webkit-progress-value { background:linear-gradient(90deg,#00a38b,#50dbb0); border-radius:8px; }
+.dark #busy progress::-webkit-progress-value { background:linear-gradient(90deg,#0fb9ae,#88ffd0); }
+#busy progress:indeterminate::-webkit-progress-bar {
+  background:linear-gradient(105deg,transparent 30%,var(--accent) 50%,transparent 70%) 100% 0/250% 100% #789e9538;
+  animation:pendingJob 1.35s ease-in-out infinite;
+}
+@keyframes pendingJob { to { background-position:-70% 0; } }
+#busy.glassJob { background:#f5ffffb0; backdrop-filter:blur(22px) saturate(128%); border:1px solid #fffd; }
+.dark #busy.glassJob { background:#222526c0; border-color:#fff3; }
+.compact header,.compact main,.compact footer,.compact .edge { display:none; }
+body.compact #overlay { background:#effafa47; }
+.dark body.compact #overlay { background:#10141454; }
+body.compact #overlay .panel { width:100%; height:100%; max-height:100%; border:none; box-shadow:none; background:none; border-radius:0; backdrop-filter:none; justify-content:center; }
+body.compact #busy .pad { padding:16px 24px; overflow:hidden; }
+body.compact #jobTitle { font-size:17px; }
+body.compact #busy #jobPath { font-size:14px; margin:14px 0 18px; }
+body.compact #busy .line { margin-top:18px; }
+body.compact #password .pad { padding:10px 22px 17px; }
+body.compact #password .title,body.compact .actions { padding:12px 22px; }
+body.compact #passHint { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body.compact #overlay { font-size:15px; }
+body.compact #overlay .panel { font-size:14px; }
+body.compact #error .pad { max-height:215px; }
+

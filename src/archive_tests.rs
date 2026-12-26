@@ -2,55 +2,48 @@ use super::*;
 use std::path::Path;
 
 #[test]
-fn background_smart_preserves_on_cancel_and_retries_password() -> Result<()> {
+fn smart_command_password_cancel_retry_and_delete() -> Result<()> {
     for (format, method) in [("zip", "Deflate"), ("7z", "LZMA2")] {
-        let (_d, mut pack) = setup();
+        let (d, mut pack) = setup();
         pack.format = format.into();
         pack.method = method.into();
         pack.output.set_extension(format);
         let archive = job("密码 abc").pack(&pack)?;
-        let args = [archive.to_string_lossy().into_owned()];
-        let mut cancelled = false;
-        assert!(
-            crate::background_extract(&args, true, |_, _, _| {
-                cancelled = true;
-                Ok(None)
-            })
-            .is_err()
-        );
-        assert!(cancelled && archive.is_file());
-        let mut attempts = 0;
-        crate::background_extract(&args, true, |path, retry, delete| {
-            assert_eq!(path, archive);
-            assert!(delete && path.is_file());
-            assert_eq!(retry, attempts > 0);
-            attempts += 1;
-            assert!(attempts <= 2);
-            Ok(Some(if retry { "密码 abc" } else { "wrong" }.to_string()))
-        })?;
-        assert_eq!(attempts, 2);
+        for pass in ["", "wrong"] {
+            assert!(
+                job(pass)
+                    .smart_command(&archive, true)
+                    .unwrap_err()
+                    .is::<PasswordRequired>()
+            );
+            assert!(archive.exists());
+        }
+        let stop = AtomicBool::new(true);
+        let cancelled = Job {
+            stop: &stop,
+            ..job("密码 abc")
+        };
+        assert!(cancelled.smart_command(&archive, true).is_err());
+        assert!(archive.exists());
+        job("密码 abc").smart_command(&archive, true)?;
         assert!(!archive.exists());
         assert_eq!(
-            fs::read(_d.path().join("相册 文档 (2)/你好.txt"))?,
+            fs::read(d.path().join("相册 文档 (2)/你好.txt"))?,
             b"Hello!"
         );
     }
     Ok(())
 }
-
 #[test]
-fn background_smart_rejects_bad_input_without_prompting() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("损坏 密码.zip");
-    fs::write(&path, b"not a zip")?;
-    let arg = path.to_string_lossy().into_owned();
-    for args in [vec![], vec![arg.clone(), arg.clone()], vec![arg]] {
-        assert!(
-            crate::background_extract(&args, true, |_, _, _| panic!("unexpected password prompt"))
-                .is_err()
-        );
-        assert_eq!(fs::read(&path)?, b"not a zip");
+fn smart_command_rejects_bad_input() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let f = d.path().join("损坏 密码.zip");
+    fs::write(&f, b"bad")?;
+    for path in [Path::new(""), &f] {
+        let e = job("").smart_command(path, true).unwrap_err();
+        assert!(!e.is::<PasswordRequired>());
     }
+    assert_eq!(fs::read(f)?, b"bad");
     Ok(())
 }
 
@@ -469,5 +462,80 @@ fn delete_never_follows_replacement() -> Result<()> {
     fs::write(&p, "new")?;
     assert!(Pinned::delete(pinned, &AtomicBool::new(false)).is_err());
     assert_eq!(fs::read(&p)?, b"new");
+    Ok(())
+}
+
+#[test]
+fn three_layers_and_recursive_destinations() -> Result<()> {
+    let (d, mut p) = setup();
+    let j = job("");
+    let inner = j.pack(&p)?;
+    p.inputs = vec![inner];
+    p.output = d.path().join("中间.zip");
+    p.format = "zip".into();
+    let mid = j.pack(&p)?;
+    p.inputs = vec![mid];
+    p.output = d.path().join("外层.zip");
+    let outer = j.pack(&p)?;
+    let (a, child) = j.open_child(&outer, "中间.zip")?;
+    let (b, nested) = j.open_child(&child, "档案.7z")?;
+    assert_eq!(j.text_preview(&nested, "相册 文档/你好.txt")?.0, "Hello!");
+    assert!(j.open_child(&child, "../档案.7z").is_err());
+    drop((a, b));
+    assert!(!child.exists() && !nested.exists());
+    let out = j.expand_tree(&outer, d.path())?;
+    assert_eq!(
+        fs::read(out.join("中间/档案/相册 文档/你好.txt"))?,
+        b"Hello!"
+    );
+    assert!(
+        outer.is_file() && out.join("中间.zip").is_file() && out.join("中间/档案.7z").is_file()
+    );
+    assert_ne!(j.expand_tree(&outer, d.path())?, out);
+    Ok(())
+}
+
+#[test]
+fn nested_password_and_rollback() -> Result<()> {
+    let (d, mut p) = setup();
+    let inner = job("inside").pack(&p)?;
+    p.inputs = vec![inner];
+    p.output = d.path().join("outer.7z");
+    let outer = job("outside").pack(&p)?;
+    let (_temp, child) = job("outside").open_child(&outer, "档案.7z")?;
+    assert!(job("").list(&child).unwrap_err().is::<PasswordRequired>());
+    assert!(!job("inside").list(&child)?.is_empty());
+    assert!(
+        job("outside")
+            .expand_tree(&outer, d.path())
+            .unwrap_err()
+            .to_string()
+            .contains("逐层")
+    );
+    assert!(!d.path().join("outer").exists() && outer.exists());
+    Ok(())
+}
+#[test]
+fn progress_across_pipe_boundaries() -> Result<()> {
+    let seen = std::sync::Mutex::new(Vec::new());
+    let mut bytes = vec![b' '; 4095];
+    bytes.extend(b"42% 42% text % 65% 100%");
+    read_messages(&bytes[..], &|n| seen.lock().unwrap().push(n))?;
+    assert_eq!(seen.into_inner().unwrap(), vec![42, 65, 100]);
+    Ok(())
+}
+
+#[test]
+fn open_embedded_rar_from_second_part() -> Result<()> {
+    let (_d, mut p) = setup();
+    p.inputs = vec![
+        Path::new("tests/split.part01.rar").canonicalize()?,
+        Path::new("tests/split.part02.rar").canonicalize()?,
+    ];
+    let j = job("");
+    let outer = j.pack(&p)?;
+    let (_temp, child) = j.open_child(&outer, "split.part02.rar")?;
+    assert!(child.with_file_name("split.part01.rar").is_file());
+    assert!(!j.list(&child)?.is_empty());
     Ok(())
 }

@@ -103,7 +103,49 @@ let sources = [],
   retry,
   afterError = '',
   quitAfter = false;
+let compact = false;
+const layers = [];
+const nestedRE = /\.(7z|rar|zip|tar|gz|xz|bz2|zst|(?:7z|zip)\.\d{3,8})$/i;
+function discardChild() {
+  send('trimLayers', {depth:layers.length});
+}
+function rootPath() {
+  return layers[0]?.archive.path || archive?.path;
+}
+function childKey(item) {
+  return (archive.key || archive.path) + '|' + item;
+}
+function titlePath() {
+  const title = [...layers.map(s=>base(s.archive.path)),base(archive.path)].join('  ›  ');
+  text('archiveName', layers.length ? '↰  ' + base(archive.path) : title);
+  $('archiveName').title = layers.length ? title + '　·　点击返回外层' : archive.path;
+  $('archiveName').classList.toggle('nested', !!layers.length);
+  show('smartDelete', !layers.length);
+  show('deleteHint', !layers.length);
+}
+function parentArchive() {
+  if (busy || modal || !layers.length) return;
+  const prev = layers.pop();
+  resetThumbnails();
+  archive = prev.archive;
+  secret = prev.secret;
+  backStack.splice(0,backStack.length,...prev.back);
+  forwardStack.splice(0,forwardStack.length,...prev.forward);
+  discardChild();
+  titlePath();
+  navigateTo(prev.place);
+}
+click('archiveName',parentArchive);
+function openChild(f) {
+  if (layers.length >= 8) return toast('最多打开 8 层内嵌压缩包');
+  task({op:'nested',path:archive.path,item:f.path,password:secret});
+}
 function panel(name = '') {
+  if (compact && modal !== name) send('panelSize',{panel:name});
+  if (modal !== name) vaultSeq++;
+  if (modal === 'prefs' && name !== 'prefs') clearEdit();
+  if (modal === 'password' && name !== 'password') $('pass').value = '';
+
   smartMenu(false);
   show('skipOne', name === 'password' && !!batch);
   modal = name;
@@ -128,6 +170,7 @@ function dismiss() {
     photo = '';
   }
   if (modal === 'password') {
+    if (retry?.child) discardChild();
     $('pass').value = '';
     retry = null;
     batch = null;
@@ -177,6 +220,8 @@ function home() {
   resetThumbnails();
   endGesture();
   backStack.length = forwardStack.length = 0;
+  layers.length = 0;
+  discardChild();
   archive = null;
   secret = '';
   selected.clear();
@@ -235,7 +280,7 @@ click('clear', () => send('recent'));
 const dialog = (kind) =>
   send('dialog', {
     kind,
-    path: kind === 'output' ? $('output').value : archive?.path || pendingPath,
+    path: kind === 'output' ? $('output').value : rootPath() || pendingPath,
     format: $('format').value,
   });
 let pendingPath = '';
@@ -251,14 +296,18 @@ function task(params) {
   panel('busy');
   text(
     'jobTitle',
-    { list: '正在打开压缩包', pack: '正在压缩', preview: '正在读取预览', extract: '正在解压' }[
+    { nested: '正在打开内层压缩包', list: '正在打开压缩包', pack: '正在压缩', preview: '正在读取预览', extract: '正在解压' }[
       params.op
     ],
   );
   text('jobPath', base(params.output || params.item || params.path));
   if (params.separate)
     text('jobTitle', '分别解压  ·  ' + (batch.index + 1) + ' / ' + batch.paths.length);
-  if (params.delete) text('jobTitle', '正在智能解压，成功后永久删除原包');
+  if (params.smart) text('jobTitle', '智能解压');
+  else if (params.quick) text('jobTitle','解压所选项目');
+  if (params.tree) text('jobTitle', '多级解压');
+  if (params.delete) text('jobTitle', '智能解压并删除');
+  $('busy').classList.toggle('glassJob', !!(params.quick || params.delete || params.tree));
   $('progress').removeAttribute('value');
   text('percent', '正在准备…');
   $('cancel').disabled = false;
@@ -273,7 +322,10 @@ function openArchive(path) {
   task({ op: 'list', path, password: '' });
 }
 function extract(path, folder = null, items = []) {
-  task({ op: 'extract', path, folder, items, password: archive?.path === path ? secret : '' });
+  const smart = !folder;
+  if (smart && layers.length) folder = parent(rootPath());
+  task({ op:'extract', path, folder, items, command:compact, quick:smart, smart:smart && !items.length,
+    password:archive?.path === path ? secret : '' });
 }
 function smartMenu(open) {
   show('smartMenu', open);
@@ -289,12 +341,16 @@ function smartDelete(path) {
     op: 'extract',
     path,
     items: [],
-    delete: true,
+    delete: true, command:compact,
     password: archive?.path === path ? secret : '',
   });
 }
 click('smartDelete', () => {
-  if (!selected.size && archive) smartDelete(archive.path);
+  if (!layers.length && !selected.size && archive) smartDelete(archive.path);
+});
+click('treeExtract', () => {
+  smartMenu(false);
+  if (archive && !selected.size) dialog('treeDest');
 });
 let multiPaths = [],
   batch = null;
@@ -370,7 +426,8 @@ click('unlock', () => {
     toast('请重新拖动所选项目');
     return;
   }
-  task({ ...prev, password: value });
+  task({ ...prev, password: value, remember:$('remember').checked, saveKey:keyFor(prev),
+    saveLabel:base(prev.path) });
 });
 function sort(k) {
   asc = k === sortKey ? !asc : true;
@@ -408,10 +465,11 @@ function travel(from, to) {
   to.push(locationSnapshot());
   navigateTo(from.pop());
 }
-click('navBack', () => travel(backStack, forwardStack));
+click('navBack', () => backStack.length ? travel(backStack, forwardStack) : parentArchive());
 click('forward', () => travel(forwardStack, backStack));
 function up() {
   if (folder) enter(folder.split('/').slice(0, -1).join('/'));
+  else parentArchive();
 }
 click('up', up);
 $('query').oninput = render;
@@ -427,7 +485,8 @@ function updateSelection() {
         : '　·　空白处框选，拖出以复制，双击打开'),
   );
   $('smart').title = $('extract').title = count ? '仅解压所选项目' : '解压整个压缩包';
-  $('smartDelete').disabled = !!count;
+  $('treeExtract').disabled = !!count;
+  $('smartDelete').disabled = !!count || !!layers.length;
   text(
     'deleteHint',
     count
@@ -446,7 +505,7 @@ function highlight() {
 }
 function render() {
   endGesture();
-  $('navBack').disabled = !backStack.length;
+  $('navBack').disabled = !backStack.length && !layers.length;
   $('forward').disabled = !forwardStack.length;
   const q = $('query').value.trim().toLowerCase(),
     prefix = folder ? folder + '/' : '';
@@ -473,9 +532,14 @@ function render() {
   );
   for (const b of $$('[data-sort]'))
     b.textContent = b.dataset.label + (b.dataset.sort === sortKey ? (asc ? ' ↑' : ' ↓') : '');
-  $('up').disabled = !folder;
+  $('up').disabled = !folder && !layers.length;
   const host = $('crumb');
   host.replaceChildren();
+  if (layers.length) {
+    const back = el('button','flat','外层压缩包');
+    back.onclick = parentArchive;
+    host.append(back,icon('right'));
+  }
   const parts = folder ? folder.split('/') : [];
   ['根目录', ...parts].forEach((part, i) => {
     const btn = el('button', 'flat', part);
@@ -568,8 +632,7 @@ function dragPassword(params) {
     'passHint',
     params.password ? '密码不正确，请重新输入后再拖动。' : '文件已加密，输入密码后请重新拖动。',
   );
-  panel('password');
-  $('pass').focus();
+  promptPassword(params);
 }
 function startFileDrag(item) {
   if (busy || modal || !archive) return;
@@ -812,6 +875,7 @@ function drawRows() {
     row.ondblclick = () => {
       if (busy || modal) return;
       if (f.dir) enter(f.path);
+      else if (nestedRE.test(f.path)) openChild(f);
       else if (canPreview(f)) preview(f);
       else toast('选中文件后，点击「解压到…」保存到本地');
     };
@@ -860,7 +924,7 @@ $('canvas').onwheel = (e) => {
 function pack(inputs) {
   $('format').value = '7z';
   $('level').value = '5';
-  $('encrypt').checked = false;
+  $('encrypt').checked = $('savePack').checked = false;
   $('hideNames').checked = true;
   show('encryption', false);
   $('p1').value = $('p2').value = $('output').value = '';
@@ -921,7 +985,15 @@ function compat() {
 }
 $('format').onchange = methods;
 $('method').onchange = compat;
-$('encrypt').onchange = () => show('encryption', $('encrypt').checked);
+$('encrypt').onchange = () => {
+  show('encryption', $('encrypt').checked);
+  if ($('encrypt').checked) requestVault('packPick');
+  else {
+    vaultSeq++;
+    $('p1').value = $('p2').value = '';
+    $('savePack').checked = false;
+  }
+};
 click('compress', () => {
   if (!sources.length) return toast('请先添加文件或文件夹');
   const format = $('format').value,
@@ -940,6 +1012,7 @@ click('compress', () => {
     level: +$('level').value,
     password,
     hide: $('hideNames').checked,
+    remember:!!password && $('savePack').checked, saveLabel:base(output),saveKey:output,
   });
 });
 click('reveal', () => send('reveal', { path: result.path }));
@@ -955,6 +1028,8 @@ const defaults = {
   autoClose: true,
   autoCheck: false,
   gridView: false,
+  defaultView:'last',
+  autoFill:true,
   tileSize: 120,
   glass: true,
   frost: 62,
@@ -1041,14 +1116,19 @@ click('reset', () => {
   populate();
   apply(true);
 });
-function settingsTab(updates) {
-  show('generalPrefs', !updates);
+function settingsTab(updates, vault = false) {
+  if (!vault) clearEdit();
+  show('vaultPrefs',vault);
+  $('vaultTab').setAttribute('aria-pressed',String(vault));
+  if (vault) requestVault('manager');
+  show('generalPrefs', !updates && !vault);
   show('versionPrefs', updates);
-  show('reset', !updates);
+  show('reset', !updates && !vault);
   $('versionsTab').setAttribute('aria-pressed', String(updates));
-  $('generalTab').setAttribute('aria-pressed', String(!updates));
+  $('generalTab').setAttribute('aria-pressed', String(!updates && !vault));
   if (updates && !$('versions').childElementCount) send('components');
 }
+click('vaultTab', () => settingsTab(false,true));
 click('versionsTab', () => settingsTab(true));
 click('generalTab', () => settingsTab(false));
 const labels = {
@@ -1153,22 +1233,127 @@ function drag(paths) {
   else pack(paths);
 }
 let presented = false, glassPoll;
+let vaultSeq=0, vaultTarget='', editId=0;
+function keyFor(params) {
+  return params.key || (archive?.path===params.path && archive.key) || params.path;
+}
+function requestVault(target,key='') {
+  vaultTarget=target;
+  if (target!=='manager') {
+    $(target).replaceChildren(new Option('选择已保存的密码',''));
+    $(target).hidden=true;
+  }
+  send('vaultList',{key,seq:++vaultSeq});
+}
+function promptPassword(prev) {
+  panel('password');
+  $('remember').checked=!!prev.remember;
+  show('rememberLine',prev.op!=='dragOut');
+  $('pass').value='';
+  requestVault('passPick',keyFor(prev));
+  $('pass').focus();
+}
+function clearEdit() {
+  if (editId) vaultSeq++;
+  editId=0;
+  $('vaultLabel').value=$('vaultPass').value='';
+  show('vaultCancel',false);
+  text('vaultSave','添加密码');
+}
+click('vaultCancel',()=>{vaultSeq++;clearEdit();});
+click('vaultSave',()=>{
+  const label=$('vaultLabel').value.trim(),password=$('vaultPass').value;
+  if (!label || !password) return toast('请填写名称和密码');
+  send('vaultSave',{label,password,id:editId,seq:++vaultSeq});
+});
+function renderVault(m) {
+  if (vaultTarget!=='manager') {
+    const select=$(vaultTarget);
+    for (const entry of m.items) select.add(new Option(entry.label,entry.id));
+    select.hidden=!m.items.length;
+    const match=m.items.find(e=>e.matched);
+    if (vaultTarget==='passPick' && match && prefs.autoFill && !retry?.password && !$('pass').value) {
+      select.value=match.id;
+      select.onchange();
+    }
+    return;
+  }
+  if (m.changed) {clearEdit();toast('密码库已更新');}
+  const host=$('vaultItems');
+  host.replaceChildren();
+  if (!m.items.length) host.append(el('p','hint','尚未保存密码。也可以在压缩或解压时勾选「记住密码」。'));
+  for (const e of m.items) {
+    const row=el('div','line vaultRow'),name=el('strong','',e.label);
+    name.title=e.label;
+    const edit=el('button','flat small','编辑'),del=el('button','flat small','删除');
+    edit.onclick=()=>{
+      editId=e.id;
+      $('vaultLabel').value=e.label;
+      $('vaultPass').value='';
+      show('vaultCancel');
+      text('vaultSave','保存修改');
+      $('vaultLabel').focus();
+      send('vaultFill',{id:e.id,seq:++vaultSeq});
+    };
+    del.onclick=()=>{
+      if (del.textContent==='确认删除') send('vaultDelete',{id:e.id,seq:++vaultSeq});
+      else {del.textContent='确认删除';setTimeout(()=>del.textContent='删除',3500);}
+    };
+    row.append(name,edit,del);
+    host.append(row);
+  }
+}
+for (const id of ['packPick','passPick']) {
+  $(id).onchange=()=>{
+    vaultSeq++;
+    if (id==='packPick') $('p1').value=$('p2').value='';
+    else $('pass').value='';
+    if ($(id).value) send('vaultFill',{id:+$(id).value,seq:vaultSeq});
+  };
+}
+for (const id of ['p1','p2','pass','vaultPass']) $(id).oninput=()=>{
+  vaultSeq++;
+  if (id!=='vaultPass') $(id==='pass'?'passPick':'packPick').value='';
+};
+function fillVault(m) {
+  if (vaultTarget==='manager' && editId===m.id && modal==='prefs') $('vaultPass').value=m.password;
+  if (vaultTarget==='passPick' && modal==='password') {
+    $('pass').value=m.password;
+    $('pass').focus();
+  }
+  if (vaultTarget==='packPick' && modal==='pack' && $('encrypt').checked) $('p1').value=$('p2').value=m.password;
+}
+$('busy').onmousedown=(e)=>{
+  if (compact && e.button===0 && !e.target.closest('button')) send('drag');
+};
 function present() {
   if (presented) return;
   presented = true;
   send('present');
 }
 window.receive = (m) => {
+  if (m.saveError && m.type !== 'saved') toast('密码未保存：' + m.saveError);
   switch (m.type) {
+    case 'vault':
+      if (m.seq === vaultSeq) renderVault(m);
+      break;
+    case 'filled':
+      if (m.seq === vaultSeq) fillVault(m);
+      break;
+    case 'vaultError':
+      toast(m.message);
+      break;
     case 'fonts':
       for (const name of m.fonts) $('fontList').append(new Option(name, name));
       break;
     case 'init':
+      compact = ['--smart','--smart-delete'].includes(m.mode);
+      document.body.classList.toggle('compact',compact);
       systemDark = m.dark;
       prefs = { ...defaults, ...m.prefs };
       populate();
       integration(m);
-      recent(m.recent);
+      if (!compact) recent(m.recent);
       if (prefs.autoCheck && !m.mode) send('checkVersions', { automatic: true });
       text('engine', m.engine ? '就绪' : '缺少 engine 组件，请完整解压安装包');
       $('engine').classList.toggle('missing', !m.engine);
@@ -1235,7 +1420,7 @@ window.receive = (m) => {
       break;
     case 'drop':
       show('drag', false);
-      drag(m.paths);
+      if (!compact) drag(m.paths);
       break;
     case 'dialog':
       if (!m.files?.length) {
@@ -1247,6 +1432,8 @@ window.receive = (m) => {
         batch = { folder: m.files[0], errors: [], index: -1 };
         send('group', { paths: multiPaths });
         multiPaths = [];
+      } else if (m.kind === 'treeDest') {
+        task({op:'extract',tree:true,items:[],path:archive.path,folder:m.files[0],password:secret});
       } else if (m.kind === 'dest') extract(pendingPath, m.files[0], [...selected]);
       else if (m.kind === 'output') $('output').value = m.files[0];
       else addSources(m.files);
@@ -1256,9 +1443,9 @@ window.receive = (m) => {
       nextArchive();
       break;
     case 'progress':
-      if (busy) {
+      if (busy && !$('cancel').disabled) {
         $('progress').value = m.value;
-        text('percent', m.value + '%');
+        text('percent', m.value === 99 && busy.op === 'extract' ? '正在校验…' : m.value + '%');
       }
       break;
     case 'dragDone':
@@ -1269,7 +1456,7 @@ window.receive = (m) => {
     case 'error': {
       const prev = busy;
       // Paths in diagnostic messages may themselves contain 密码 or 操作已取消.
-      const needsPassword =
+      const needsPassword = m.passwordRequired ||
         /^(需要密码|密码格式无效|(?:无法读取文件|无法解压|读取失败)，请检查密码)/.test(m.message);
       const cancelled = m.message === '操作已取消';
       busy = null;
@@ -1283,11 +1470,14 @@ window.receive = (m) => {
       }
       if (prev && needsPassword && prev.op !== 'pack') {
         retry = prev;
-        panel('password');
-        text('passHint', base(prev.path) + (prev.password ? ' 密码不正确，请重试。' : ' 需要密码'));
-        $('pass').focus();
+        const hint = (prev.delete ? '成功后永久删除原包 · ' : '') +
+          (prev.password ? '密码不正确，请重试' : '请输入密码') + ' · ' + base(prev.path);
+        text('passHint', hint);
+        $('passHint').title=hint;
+        promptPassword(prev);
         break;
       }
+      if (prev?.child) discardChild();
       if (prev?.separate) {
         if (!cancelled) {
           nextArchive(m.message);
@@ -1309,20 +1499,37 @@ window.receive = (m) => {
     case 'thumbnail':
       finishThumbnail(m);
       break;
-    case 'list':
+    case 'child': {
+      const done = busy;
+      secret = done.password;
+      busy = null;
+      task({op:'list',path:m.path,child:true,key:childKey(done.item),password:''});
+      break;
+    }
+    case 'list': {
       resetThumbnails();
+      if (busy.child) {
+        layers.push({archive,secret,place:locationSnapshot(),back:[...backStack],forward:[...forwardStack]});
+        m.key = busy.key;
+      } else {
+        if (layers.length) { layers.length = 0; discardChild(); }
+        send('recent', { path:m.path, bytes:m.bytes, time:Date.now() });
+      }
       secret = busy.password;
       busy = null;
       archive = m;
       panel();
       show('browser');
       show('home', false);
-      text('archiveName', base(m.path));
-      $('archiveName').title = m.path;
-      send('recent', { path: m.path, bytes: m.bytes, time: Date.now() });
+      titlePath();
       backStack.length = forwardStack.length = 0;
+      if (prefs.defaultView !== 'last') {
+        prefs.gridView = prefs.defaultView === 'grid';
+        apply(false,true);
+      }
       navigateTo({folder:''});
       break;
+    }
     case 'preview':
       secret = busy.password;
       busy = null;
@@ -1344,6 +1551,7 @@ window.receive = (m) => {
       $('prev').disabled = $('next').disabled = files.filter(canPreview).length < 2;
       break;
     case 'saved':
+      $('p1').value = $('p2').value = '';
       if (busy?.separate) {
         busy = null;
         nextArchive();
@@ -1354,14 +1562,27 @@ window.receive = (m) => {
         home();
         send('recent', { path: busy.path, remove: true });
       }
-      if (prefs.autoClose) {
+      if (m.saveError) {
+        busy = null;
+        afterError = '';
+        text('problem','文件已保存到 ' + m.path + '，但密码保存失败。' + m.saveError);
+        panel('error');
+        break;
+      }
+      if (prefs.autoClose || compact) {
+        $('progress').value = 100;
+        text('percent','100%');
+        if (compact) {
+          $('cancel').disabled = true;
+          setTimeout(()=>send('close'),150);
+          return;
+        }
         send('close');
         return;
       }
       if (!m.packed && archive && busy) secret = busy.password;
       busy = null;
       result = m;
-      $('p1').value = $('p2').value = '';
       sources = [];
       panel('saved');
       text(
@@ -1419,6 +1640,7 @@ document.addEventListener('keydown', (e) => {
       if (i < 0) return;
       e.preventDefault();
       if (files[i].dir) enter(files[i].path);
+      else if (nestedRE.test(files[i].path)) openChild(files[i]);
       else preview(files[i]);
       return;
     }
@@ -1437,11 +1659,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (box) endGesture();
     else if (!$('smartMenu').hidden) smartMenu(false);
+    else if (modal === 'busy' && compact) $('cancel').click();
     else if (modal) dismiss();
+    else if (layers.length) parentArchive();
     else if (archive) home();
     return;
   }
-  if (modal === 'password' && e.key === 'Enter') $('unlock').click();
+  if (modal === 'password' && e.key === 'Enter' && e.target === $('pass')) $('unlock').click();
   if (modal === 'preview' && ['ArrowLeft', 'ArrowRight'].includes(e.key))
     shift(e.key === 'ArrowLeft' ? -1 : 1);
   if (modal) return;

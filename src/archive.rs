@@ -14,6 +14,8 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 
+#[path = "nested.rs"]
+mod nested;
 #[path = "volumes.rs"]
 mod volumes;
 #[path = "zip_io.rs"]
@@ -88,17 +90,19 @@ fn read_messages(mut pipe: impl Read, progress: &(dyn Fn(u8) + Sync)) -> std::io
     let mut buf = [0; 4096];
     let mut last = 255;
     let mut digits = 0u16;
+    let mut has_digits = false;
     loop {
         let count = pipe.read(&mut buf)?;
         if count == 0 {
             break;
         }
         for &b in &buf[..count] {
-            if b == b'%' && digits <= 100 && digits as u8 != last {
+            if b == b'%' && has_digits && digits <= 100 && digits as u8 != last {
                 last = digits as u8;
                 progress(last);
             }
-            digits = if b.is_ascii_digit() {
+            has_digits = b.is_ascii_digit();
+            digits = if has_digits {
                 (digits.min(101)) * 10 + (b - b'0') as u16
             } else {
                 0
@@ -410,6 +414,10 @@ impl Job<'_> {
         img.write_to(&mut buf, image::ImageFormat::Png)?;
         Ok((STANDARD.encode(buf.into_inner()), w, h))
     }
+    pub fn smart_command(&self, file: &Path, delete: bool) -> Result<PathBuf> {
+        ensure!(!file.as_os_str().is_empty(), "未指定压缩包");
+        self.smart(&std::path::absolute(file)?, None, delete)
+    }
     pub fn extract(&self, file: &Path, folder: Option<&Path>, items: &[String]) -> Result<PathBuf> {
         self.extract_to(file, folder, items, folder.is_none(), false)
     }
@@ -483,6 +491,7 @@ impl Job<'_> {
             self.run(&mut cmd)?;
         }
         drop(selection);
+        (self.progress)(99);
         let mut sizes = Vec::new();
         verify_tree(staging.path(), &mut sizes)?;
         if delete || (source.split() && items.is_empty()) {

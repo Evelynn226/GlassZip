@@ -5,11 +5,7 @@ use std::{
     path::PathBuf,
     ptr::{null, null_mut},
 };
-use windows_sys::Win32::{
-    Foundation::HWND,
-    System::LibraryLoader::GetModuleHandleW,
-    UI::{Shell::*, WindowsAndMessaging::*},
-};
+use windows_sys::Win32::UI::{Shell::*, WindowsAndMessaging::*};
 use winreg::{RegKey, enums::*};
 
 const CLASSES: &str = r"Software\Classes";
@@ -257,72 +253,4 @@ pub fn defaults() -> Result<()> {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
-}
-
-struct PasswordPrompt {
-    file: Vec<u16>,
-    hint: Vec<u16>,
-    value: String,
-}
-
-// DialogBoxParamW is synchronous and keeps the prompt on the caller's stack.
-unsafe extern "system" fn password_proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
-    unsafe {
-        match msg {
-            WM_INITDIALOG => {
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, l);
-                let prompt = &*(l as *const PasswordPrompt);
-                SetDlgItemTextW(hwnd, 1001, prompt.file.as_ptr());
-                SetDlgItemTextW(hwnd, 1002, prompt.hint.as_ptr());
-            }
-            WM_COMMAND if w as u16 == IDOK as u16 => {
-                let mut buf = [0u16; 514];
-                let n = GetDlgItemTextW(hwnd, 1003, buf.as_mut_ptr(), buf.len() as i32);
-                let value = String::from_utf16_lossy(&buf[..n as usize]);
-                if value.is_empty() || value.len() > 512 {
-                    SetDlgItemTextW(hwnd, 1002, wide("请输入有效密码（最多 512 字节）").as_ptr());
-                    return 1;
-                }
-                let prompt = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut PasswordPrompt;
-                (*prompt).value = value;
-                EndDialog(hwnd, IDOK as isize);
-            }
-            WM_COMMAND if w as u16 == IDCANCEL as u16 => {
-                EndDialog(hwnd, IDCANCEL as isize);
-            }
-            _ => return 0,
-        }
-    }
-    1
-}
-
-pub fn ask_password(path: &std::path::Path, retry: bool, delete: bool) -> Result<Option<String>> {
-    let hint = if retry {
-        "密码不正确，请重新输入"
-    } else {
-        "请输入压缩包密码"
-    };
-    let mut prompt = PasswordPrompt {
-        file: wide(&path.to_string_lossy()),
-        hint: wide(&format!(
-            "{hint}{}",
-            if delete {
-                "（成功后永久删除原包）"
-            } else {
-                ""
-            }
-        )),
-        value: String::new(),
-    };
-    let result = unsafe {
-        DialogBoxParamW(
-            GetModuleHandleW(null()),
-            std::ptr::without_provenance(201),
-            null_mut(),
-            Some(password_proc),
-            (&mut prompt as *mut PasswordPrompt) as isize,
-        )
-    };
-    ensure!(result != -1, "无法显示密码输入框");
-    Ok((result == IDOK as isize).then_some(prompt.value))
 }

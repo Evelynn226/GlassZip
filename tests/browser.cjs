@@ -7,7 +7,7 @@ const html = read('ui/index.html')
   .replace('/*STYLE*/', () => read('ui/app.css'))
   .replace('<!--FOLDER-->', () => read('assets/folder.svg'))
   .replace('/*SCRIPT*/', () => read('ui/app.js'))
-  .replace('DIR_PNG', png('directory')).replace('LOGO_PNG',png('app'))
+  .replace('DIR_PNG', png('directory')).replaceAll('LOGO_PNG',png('app'))
   .replace('APP_VERSION',read('Cargo.toml').match(/version = "([^"]+)"/)[1]);
 (async () => {
  const browser=await chromium.launch({channel:'chrome'});
@@ -105,6 +105,80 @@ const html = read('ui/index.html')
  await p.locator('#theme').selectOption('light');
  await p.keyboard.press('Escape');
  await shot('light');
+
+ await p.locator('#settings').click();
+ await p.locator('#defaultView').selectOption('grid');
+ await p.locator('#vaultTab').click();
+ await p.evaluate(()=>receive({type:'vault',items:[],seq:vaultSeq}));
+ await p.locator('#vaultLabel').fill('示例');
+ await p.locator('#vaultPass').fill('test-only');
+ await p.locator('#vaultSave').click();
+ assert.equal(await p.evaluate(()=>commands.at(-1).op),'vaultSave');
+ await p.evaluate(()=>receive({type:'vault',changed:true,items:[{id:1,label:'示例'}],seq:vaultSeq}));
+ assert.equal(await p.locator('#vaultPass').inputValue(),'');
+ await p.locator('.vaultRow button').first().click();
+ await p.evaluate(()=>receive({type:'filled',seq:vaultSeq,password:'test-only',id:1}));
+ assert.equal(await p.locator('#vaultPass').inputValue(),'test-only');
+ await p.locator('#vaultCancel').click();
+ await p.keyboard.press('Escape');
+ assert.ok(await p.evaluate(()=>!JSON.stringify(commands.filter(c=>c.op==='settings')).includes('test-only')));
+ await p.evaluate(()=>{loadTest();});
+ assert.ok(await p.evaluate(()=>prefs.gridView));
+ await p.locator('#viewList').click();
+ await p.evaluate(()=>{
+    openArchive('D:\\外层.zip');
+    receive({type:'list',entries:[{path:'内层.7z',size:3000}],bytes:4000,path:'D:\\外层.zip'});
+ });
+ assert.ok(await p.evaluate(()=>prefs.gridView));
+ await items.first().dblclick();
+ assert.equal(await p.evaluate(()=>busy.op),'nested');
+ await p.evaluate(()=>{
+    receive({type:'child',path:'D:\\temp\\内层.7z'});
+    receive({type:'error',message:'需要密码',passwordRequired:true});
+    receive({type:'vault',items:[{id:2,label:'内层',matched:true}],seq:vaultSeq});
+ });
+ assert.equal(await p.evaluate(()=>commands.at(-1).op),'vaultFill');
+ await p.evaluate(()=>receive({type:'filled',seq:vaultSeq,password:'test-only',id:2}));
+ assert.equal(await p.locator('#pass').inputValue(),'test-only');
+ await p.locator('#remember').check();
+ await p.locator('#unlock').click();
+ assert.equal(await p.evaluate(()=>busy.saveKey),'D:\\外层.zip|内层.7z');
+ assert.equal(await p.evaluate(()=>busy.remember),true);
+ await p.evaluate(()=>receive({type:'list',path:'D:\\temp\\内层.7z',entries:[{path:'样本.txt',size:12}],bytes:3000}));
+ assert.equal(await p.evaluate(()=>layers.length),1);
+ assert.equal(await p.locator('#smartDelete').isVisible(),false);
+ await p.locator('#smart').click();
+ assert.equal(await p.evaluate(()=>busy.folder),'D:\\');
+ await p.evaluate(()=>receive({type:'error',message:'操作已取消'}));
+ await p.keyboard.press('Backspace');
+ assert.equal(await p.evaluate(()=>archive.path),'D:\\外层.zip');
+ assert.equal(await p.evaluate(()=>secret),'');
+ assert.equal(await p.evaluate(()=>commands.some(c=>c.op==='recent' && c.path?.includes('temp'))),false);
+ await p.locator('#smartMore').click();
+ await p.locator('#treeExtract').click();
+ await p.evaluate(()=>receive({type:'dialog',kind:'treeDest',files:['D:\\out']}));
+ assert.equal(await p.evaluate(()=>busy.tree),true);
+ await p.evaluate(()=>receive({type:'error',message:'操作已取消'}));
+ await p.evaluate(()=>pack(['D:\\input.txt']));
+ await p.locator('#encrypt').check();
+ await p.evaluate(()=>receive({type:'vault',items:[{id:2,label:'示例'}],seq:vaultSeq}));
+ await p.locator('#packPick').selectOption('2');
+ await p.evaluate(()=>receive({type:'filled',seq:vaultSeq,id:2,password:'test-only'}));
+ assert.equal(await p.locator('#p2').inputValue(),'test-only');
+ assert.equal(await p.locator('#p1').inputValue(),'test-only');
+ await p.keyboard.press('Escape');
+ await p.setViewportSize({width:440,height:200});
+ await p.evaluate(()=>{
+   receive({type:'init',mode:'--smart-delete',args:['D:\\sample.zip'],prefs:{theme:'dark',autoClose:false},recent:[],dark:true,engine:true});
+   receive({type:'progress',value:63});
+ });
+ assert.equal(await p.locator('#progress').getAttribute('value'),'63');
+ assert.equal(await p.locator('main').isVisible(),false);
+ assert.equal(await p.evaluate(()=>busy.command && busy.delete),true);
+ await p.locator('#cancel').click();
+ await p.evaluate(()=>receive({type:'error',message:'操作已取消'}));
+ assert.equal(await p.evaluate(()=>commands.at(-1).op),'close');
+ console.log('PASS vault editing and filling, nested back, defaults, recursive extraction, compact job cancellation');
  assert.deepEqual(errors,[]);
  console.log('PASS list, grid, marquee, modifiers, auto-scroll, drag out, navigation, preview, themes');
  } finally {await browser.close()}

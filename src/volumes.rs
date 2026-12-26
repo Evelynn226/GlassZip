@@ -81,7 +81,7 @@ impl Source {
         ensure!(self.first.is_file(), "压缩包不存在或已移动");
         Ok(())
     }
-    fn member(&self, n: usize) -> Result<PathBuf> {
+    pub(super) fn member(&self, n: usize) -> Result<PathBuf> {
         if n == 1 {
             return Ok(self.first.clone());
         }

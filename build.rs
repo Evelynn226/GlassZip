@@ -55,33 +55,6 @@ fn main() {
     icons.push(']');
     std::fs::write(out.join("format_icons.rs"), icons).unwrap();
     res.set_icon("assets/app.ico")
-        .append_rc_content(
-            r#"
-#define DS_SETFONT 0x40
-#define DS_MODALFRAME 0x80
-#define DS_CENTER 0x800
-#define WS_POPUP 0x80000000
-#define WS_CAPTION 0x00C00000
-#define WS_SYSMENU 0x00080000
-#define SS_PATHELLIPSIS 0x8000
-#define SS_NOPREFIX 0x80
-#define ES_AUTOHSCROLL 0x80
-#define ES_PASSWORD 0x20
-#define IDOK 1
-#define IDCANCEL 2
-201 DIALOGEX 0, 0, 260, 100
-STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "GlassZip"
-FONT 9, "Microsoft YaHei UI"
-BEGIN
-    LTEXT "", 1001, 12, 9, 236, 12, SS_PATHELLIPSIS | SS_NOPREFIX
-    LTEXT "", 1002, 12, 25, 236, 12
-    EDITTEXT 1003, 12, 41, 236, 18, ES_AUTOHSCROLL | ES_PASSWORD
-    DEFPUSHBUTTON "解压", IDOK, 128, 71, 56, 18
-    PUSHBUTTON "取消", IDCANCEL, 192, 71, 56, 18
-END
-"#,
-        )
         .set("FileDescription", "GlassZip")
         .set("ProductName", "GlassZip")
         .compile()

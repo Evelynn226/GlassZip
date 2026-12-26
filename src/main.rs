@@ -5,6 +5,7 @@ mod document;
 mod drag_out;
 mod formats;
 mod system;
+mod vault;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -52,8 +53,8 @@ fn main() {
         mode.truncate(mode.len() - "-stdin".len());
     }
     let r = match mode.as_str() {
-        "--smart" | "--smart-delete" => {
-            background_extract(&args, mode == "--smart-delete", system::ask_password)
+        "--smart" | "--smart-delete" if args.len() != 1 || args[0].is_empty() => {
+            Err(anyhow::anyhow!("智能解压仅支持单个压缩包"))
         }
         // Ignore legacy startup shortcuts without opening a window.
         "--silent" => return,
@@ -81,36 +82,6 @@ fn mode_is_visible() -> bool {
         env::args().nth(1).as_deref(),
         Some("--smart" | "--smart-delete" | "--register" | "--unregister" | "--uninstall-owned")
     )
-}
-
-// Explorer and custom commands share this entry point. Never start Tao,
-// WebView2 or the glass renderer for a background job.
-fn background_extract(
-    args: &[String],
-    delete: bool,
-    mut prompt: impl FnMut(&Path, bool, bool) -> Result<Option<String>>,
-) -> Result<()> {
-    let [arg] = args else {
-        bail!("智能解压仅支持单个压缩包")
-    };
-    ensure!(!arg.is_empty(), "未指定压缩包");
-    let path = std::path::absolute(arg)?;
-    let stop = AtomicBool::new(false);
-    let mut password = String::new();
-    loop {
-        let job = archive::Job {
-            stop: &stop,
-            progress: &|_| {},
-            password: &password,
-        };
-        match job.smart(&path, None, delete) {
-            Ok(_) => return Ok(()),
-            Err(e) if e.is::<archive::PasswordRequired>() => {
-                password = prompt(&path, !password.is_empty(), delete)?.context("已取消解压")?;
-            }
-            Err(e) => return Err(e).with_context(|| format!("智能解压失败：{}", path.display())),
-        }
-    }
 }
 
 fn html() -> String {
@@ -156,7 +127,7 @@ fn send(web: &WebView, v: Value) {
     let _ = web.evaluate_script(&format!("window.receive?.({v})"));
 }
 fn fail(e: anyhow::Error) -> Value {
-    json!({"type":"error","message":format!("{e:#}")})
+    json!({"type":"error","passwordRequired":e.is::<archive::PasswordRequired>(),"message":format!("{e:#}")})
 }
 fn glass(hwnd: isize, v: &Value) {
     let dark = match get(v, "theme") {
@@ -206,9 +177,20 @@ fn status(hwnd: isize) -> Value {
     };
     json!({"type":"glass","state":s,"dark":system::dark(),"mode":format!("{:?}",rf_glass::capture_mode())})
 }
-fn work(v: &Value, stop: &AtomicBool, proxy: &EventLoopProxy<Message>) -> Result<Value> {
+type Layers = Arc<std::sync::Mutex<Vec<tempfile::TempDir>>>;
+fn work(
+    v: &Value,
+    stop: &AtomicBool,
+    proxy: &EventLoopProxy<Message>,
+    layers: &Layers,
+) -> Result<Value> {
     let sender = std::sync::Mutex::new(proxy.clone());
-    let progress = |n| {
+    let high = std::sync::atomic::AtomicU8::new(0);
+    let progress = |n: u8| {
+        let n = n.min(99);
+        if v["tree"] == true || high.fetch_max(n, Ordering::Relaxed) >= n {
+            return;
+        }
         if let Ok(p) = sender.lock() {
             let _ = p.send_event(Message::Progress(n));
         }
@@ -224,6 +206,15 @@ fn work(v: &Value, stop: &AtomicBool, proxy: &EventLoopProxy<Message>) -> Result
             let entries = job.list(path)?;
             let path = archive::Job::first_volume(path);
             Ok(json!({"type":"list","path":path,"entries":entries,"bytes":path.metadata()?.len()}))
+        }
+        "nested" => {
+            ensure!(
+                layers.lock().unwrap().len() < 8,
+                "最多同时打开 8 层内嵌压缩包"
+            );
+            let (dir, child) = job.open_child(path, get(v, "item"))?;
+            layers.lock().unwrap().push(dir);
+            Ok(json!({"type":"child","path":child}))
         }
         "preview" => {
             let item = get(v, "item");
@@ -244,7 +235,16 @@ fn work(v: &Value, stop: &AtomicBool, proxy: &EventLoopProxy<Message>) -> Result
             let items = serde_json::from_value::<Vec<String>>(v["items"].clone())?;
             let folder = v["folder"].as_str().map(Path::new);
             let delete = v["delete"] == true;
-            let out = if delete || v["separate"] == true {
+            let out = if v["tree"] == true {
+                ensure!(!delete && items.is_empty(), "多级解压仅支持整包并保留原包");
+                job.expand_tree(path, folder.context("请选择输出目录")?)?
+            } else if v["command"] == true {
+                ensure!(
+                    items.is_empty() && folder.is_none(),
+                    "命令仅支持就地整包解压"
+                );
+                job.smart_command(path, delete)?
+            } else if delete || v["separate"] == true || v["smart"] == true {
                 ensure!(
                     items.is_empty() && !(delete && v["separate"] == true),
                     "此操作仅支持整包解压"
@@ -344,6 +344,10 @@ fn action(win: &Window, v: &Value) -> Result<Value> {
             };
             let _ = win.drag_resize_window(dir);
         }
+        "vaultList" | "vaultSave" | "vaultDelete" | "vaultFill" => {
+            return Ok(vault::request(&system::data()?, v)
+                .unwrap_or_else(|e| json!({"type":"vaultError","message":format!("{e:#}")})));
+        }
         "dialog" => return Ok(dialog(win, v)),
         "group" => {
             let paths: Vec<PathBuf> = serde_json::from_value(v["paths"].clone())?;
@@ -406,7 +410,9 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
     let data = system::data()?;
     let prefs = read_json(data.join("look.json"));
     let event_loop = EventLoopBuilder::<Message>::with_user_event().build();
-    let (mut width, mut height): (f64, f64) = (1000., 714.);
+    let compact = matches!(mode.as_str(), "--smart" | "--smart-delete");
+    let (mut width, mut height): (f64, f64) = if compact { (440., 200.) } else { (1000., 714.) };
+    let layers = Layers::default();
     let mut builder = WindowBuilder::new()
         .with_title("GlassZip")
         .with_decorations(false)
@@ -415,7 +421,12 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
         .with_drag_and_drop(false)
         .with_visible(false)
         .with_window_icon(Icon::from_resource(1, None).ok())
-        .with_min_inner_size(LogicalSize::new(700., 510.));
+        .with_resizable(!compact)
+        .with_min_inner_size(if compact {
+            LogicalSize::new(360., 165.)
+        } else {
+            LogicalSize::new(700., 510.)
+        });
     if let Some(m) = event_loop.primary_monitor() {
         let s = m.scale_factor();
         let size = m.size().to_logical::<f64>(s);
@@ -452,13 +463,14 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
     let mut preload = if mode.is_empty() && args.len() == 1 {
         let request = json!({"op":"list","path":args[0],"password":""});
         let job = request.clone();
+        let layers = layers.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let token = stop.clone();
         let tx = proxy.clone();
         Some((
             request,
             stop,
-            thread::spawn(move || work(&job, &token, &tx)),
+            thread::spawn(move || work(&job, &token, &tx, &layers)),
         ))
     } else {
         None
@@ -527,6 +539,7 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
     let mut thumbnail: Option<Arc<AtomicBool>> = None;
     let mut updating = false;
     let mut closing = false;
+    let mut exit_code = i32::from(compact);
     let mut ready = false;
     let mut opening = true;
     let mut pending_dialog = None;
@@ -544,11 +557,15 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
         };
         match msg {
             Message::Request(v) => {
+                if closing {
+                    return;
+                }
                 let op = get(&v, "op");
                 if matches!(
                     op,
                     "close"
                         | "dragOut"
+                        | "nested"
                         | "list"
                         | "pack"
                         | "extract"
@@ -612,11 +629,28 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                         let _ = requests.send((v, stop));
                     }
                     "stopThumbnail" => {}
+                    "trimLayers" if active.is_none() => {
+                        if let Some(count) = v["depth"].as_u64() {
+                            layers.lock().unwrap().truncate(count as usize);
+                        }
+                    }
+                    "panelSize" if compact => {
+                        let h = match get(&v, "panel") {
+                            "password" => 352.,
+                            "error" => 300.,
+                            _ => 200.,
+                        };
+                        win.set_inner_size(LogicalSize::new(440., h));
+                    }
 
                     "ready" if !ready => {
                         ready = true;
                         // Reading recent.json is local. Do not stat paths on sleeping or offline drives.
-                        let recent = read_json(data.join("recent.json"));
+                        let recent = if compact {
+                            json!([])
+                        } else {
+                            read_json(data.join("recent.json"))
+                        };
                         let backend = archive::ready();
                         send(
                             &web,
@@ -649,14 +683,23 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                     }
                     "close" | "cancel" => {
                         closing = get(&v, "op") == "close";
+                        if closing {
+                            // Remove the composed surface before waiting for jobs or capture teardown.
+                            cloak(hwnd, true);
+                            win.set_visible(false);
+                            if let Some((_, token, _)) = preload.take() {
+                                token.store(true, Ordering::Relaxed);
+                            }
+                        }
                         if let Some(stop) = &active {
                             stop.store(true, Ordering::Relaxed);
                         } else if closing {
+                            layers.lock().unwrap().clear();
                             rf_glass::detach(hwnd);
-                            *flow = ControlFlow::Exit;
+                            *flow = ControlFlow::ExitWithCode(exit_code);
                         }
                     }
-                    "list" | "pack" | "extract" | "preview" => {
+                    "nested" | "list" | "pack" | "extract" | "preview" => {
                         if active.is_some() {
                             return;
                         }
@@ -670,15 +713,27 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
                             }
                         };
                         active = Some(stop.clone());
+                        let layers = layers.clone();
                         let tx = proxy.clone();
                         thread::spawn(move || {
-                            let reply = match pending {
+                            let mut reply = match pending {
                                 Some(handle) => handle
                                     .join()
                                     .unwrap_or_else(|_| Err(anyhow::anyhow!("目录读取失败"))),
-                                None => work(&v, &stop, &tx),
+                                None => work(&v, &stop, &tx, &layers),
                             }
                             .unwrap_or_else(fail);
+                            if reply["type"] != "error"
+                                && v["remember"] == true
+                                && !get(&v, "password").is_empty()
+                            {
+                                let save = json!({"op":"vaultSave","label":v["saveLabel"],"key":v["saveKey"],"password":v["password"]});
+                                if let Err(e) =
+                                    system::data().and_then(|dir| vault::request(&dir, &save))
+                                {
+                                    reply["saveError"] = json!(format!("{e:#}"));
+                                }
+                            }
                             let _ = tx.send_event(Message::Done(reply));
                         });
                     }
@@ -700,9 +755,17 @@ fn run(mode: String, args: Vec<String>) -> Result<()> {
             Message::Progress(n) => send(&web, json!({"type":"progress","value":n})),
             Message::Done(value) => {
                 active = None;
+                if compact {
+                    if value["type"] == "saved" {
+                        exit_code = 0;
+                    } else if value["type"] == "error" && value["passwordRequired"] != true {
+                        let _ = fs::write(data.join("last-error.txt"), get(&value, "message"));
+                    }
+                }
                 if closing {
+                    layers.lock().unwrap().clear();
                     rf_glass::detach(hwnd);
-                    *flow = ControlFlow::Exit;
+                    *flow = ControlFlow::ExitWithCode(exit_code);
                 } else {
                     send(&web, value);
                 }

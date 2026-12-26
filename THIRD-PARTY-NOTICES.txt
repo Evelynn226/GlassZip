@@ -1,4 +1,4 @@
-GlassZip 0.7.1 - Third-party software notices
+GlassZip 0.8.0 - Third-party software notices
 WebView2 is a separate Windows runtime prerequisite.
 
 Engine: 7-Zip 26.06 (x64), unmodified 7z.exe and 7z.dll
@@ -7334,7 +7334,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 
-zip-9.10.0 | MIT | https://github.com/zip-rs/zip2
+zip-9.10.1 | MIT | https://github.com/zip-rs/zip2
 LICENSE
 The MIT License (MIT)
 
@@ -7396,7 +7396,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 zstd-safe-8.4.0 | BSD-3-Clause | https://github.com/gyscos/zstd-rs
 
 
-zstd-sys-2.2.0+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | https://github.com/gyscos/zstd-rs
+zstd-sys-2.2.1+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | https://github.com/gyscos/zstd-rs
 LICENSE.BSD-2-Clause
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
 2-clause BSD license:

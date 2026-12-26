@@ -52,6 +52,8 @@
             <button id="smart"><i data-i="spark"></i>智能解压</button>
             <button id="smartMore" aria-expanded="false" aria-controls="smartMenu" aria-label="更多智能解压选项" title="更多智能解压选项"><i data-i="down"></i></button>
             <div id="smartMenu" class="panel" hidden>
+              <button id="treeExtract" class="flat"><i data-i="extract"></i>多级解压到…</button>
+              <small>逐层展开整个压缩包，保留所有原包。</small>
               <button id="smartDelete" class="flat"><i data-i="trash"></i>智能解压并删除</button>
               <small id="deleteHint"></small>
             </div>
@@ -144,6 +146,8 @@
             ><input id="encrypt" class="switch" type="checkbox" aria-label="密码保护" />
           </div>
           <div id="encryption" hidden>
+            <div class="line"><select class="vaultPick" id="packPick" aria-label="填充已保存的密码"></select>
+              <label class="check"><input id="savePack" type="checkbox" />记住密码</label></div>
             <div class="line">
               <input type="password" autocomplete="new-password" id="p1" placeholder="输入密码" /><input
                 type="password"
@@ -169,6 +173,7 @@
         <div class="title">
           <div class="pref-tabs" role="group" aria-label="设置分类">
             <button class="flat small" id="generalTab" aria-pressed="true"><i data-i="settings"></i>设置</button>
+            <button class="flat small" id="vaultTab" aria-pressed="false">密码管理器</button>
             <button class="flat small" id="versionsTab" aria-pressed="false">组件更新</button>
           </div>
           <button class="flat icon dismiss"><i data-i="close"></i></button>
@@ -198,6 +203,9 @@
                 placeholder="输入已安装的字体名" /><datalist id="fontList"></datalist></label
             ><label>字号<select id="size"></select></label>
           </div>
+          <label class="line">默认视图<span class="spacer"></span>
+            <select id="defaultView"><option value="last">记住上次视图</option><option value="list">列表视图</option><option value="grid">网格视图</option></select>
+          </label>
           <label class="line"
             >空格键预览图片和文本<span class="spacer"></span
             ><input class="switch" id="spacePreview" type="checkbox"
@@ -217,6 +225,18 @@
             <span class="spacer"></span
             ><button id="defaults" class="small">设置默认应用<i data-i="arrow"></i></button>
           </div>
+        </div>
+        <div class="pad" id="vaultPrefs" hidden>
+          <h2><i data-i="lock"></i>本机密码库</h2>
+          <p class="hint">由 Windows 当前账户加密保护，不上传。使用同一账户的程序也可能解密，请仅在个人设备上保存。</p>
+          <label class="line"><span>匹配压缩包时自动填充</span><span class="spacer"></span><input class="switch" id="autoFill" type="checkbox" /></label>
+          <p class="hint">仅匹配曾勾选「记住密码」的路径。填充后仍需确认。</p>
+          <div class="vaultEdit">
+            <input type="text" id="vaultLabel" maxlength="255" autocomplete="off" placeholder="名称，例如 项目资料" aria-label="密码名称" />
+            <input type="password" id="vaultPass" autocomplete="new-password" placeholder="输入密码" aria-label="保存的密码" />
+            <div class="line"><button id="vaultCancel" class="flat small" hidden>取消编辑</button><span class="spacer"></span><button id="vaultSave" class="primary small">添加密码</button></div>
+          </div>
+          <div id="vaultItems"></div>
         </div>
         <div class="pad" id="versionPrefs" hidden>
           <div class="line">
@@ -255,7 +275,9 @@
         </div>
         <div class="pad">
           <p id="passHint"></p>
+          <select class="vaultPick" id="passPick" aria-label="选择已保存密码"></select>
           <input id="pass" type="password" autocomplete="off" placeholder="输入密码" />
+          <label class="check" id="rememberLine"><input type="checkbox" id="remember" />成功后记住此压缩包的密码</label>
         </div>
         <div class="actions">
           <button class="dismiss">取消</button><button id="skipOne" hidden>跳过此包</button><button class="primary" id="unlock">确定</button>
@@ -263,7 +285,7 @@
       </div>
       <div class="panel" id="busy" hidden>
         <div class="pad">
-          <h2 id="jobTitle"></h2>
+          <div class="jobHeader"><img alt="" src="data:image/png;base64,LOGO_PNG" /><h2 id="jobTitle"></h2></div>
           <p id="jobPath"></p>
           <progress max="100" id="progress"></progress>
           <div class="line">

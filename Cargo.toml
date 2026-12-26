@@ -1,6 +1,6 @@
 [package]
 name = "GlassZip"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 description = "GlassZip · Windows 玻璃压缩包管理器"
 
@@ -29,8 +29,8 @@ tao = "0.38"
 tempfile = "3"
 winreg = "0.56"
 wry = {version="0.58", default-features=false}
-windows-sys = {version="0.61", features=["Win32_System_WindowsProgramming","Win32_Storage_FileSystem","Win32_Foundation","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_Graphics_Dwm"]}
-zip = { version = "9.10.0", default-features = false, features = ["aes-crypto", "deflate-flate2", "zstd"] }
+windows-sys = {version="0.61", features=["Win32_Security_Cryptography","Win32_System_WindowsProgramming","Win32_Storage_FileSystem","Win32_Foundation","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_Graphics_Dwm"]}
+zip = { version = "9.10.1", default-features = false, features = ["aes-crypto", "deflate-flate2", "zstd"] }
 sha2 = "0.11"
 
 [build-dependencies]

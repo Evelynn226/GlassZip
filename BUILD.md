@@ -1,6 +1,6 @@
-# GlassZip v0.7.1 源码构建
+# GlassZip v0.8.0 源码构建
 
-本包对应 v0.7.1 移除自启和托盘后的安装版，保留右键菜单的后台智能解压。完整解压后，在包含 `Cargo.toml` 和本文件的目录中打开 PowerShell。
+本包对应 v0.8.0 安装版，右键智能解压使用独立的玻璃进度窗。完整解压后，在包含 `Cargo.toml` 和本文件的目录中打开 PowerShell。
 
 ## 环境
 
@@ -27,6 +27,8 @@ cargo test --workspace --release --locked
 - `tests` 为测试样本，`tools` 中的可选 Python 工具使用 Pillow 和 NumPy。
 - `engine` 包含构建需要的两套 x64 引擎二进制文件及许可。对应的上游源码归档位于 `third-party`，版本和许可详情见 THIRD-PARTY-NOTICES.txt。
 
+密码库实现位于 `src/vault.rs`，使用 Windows DPAPI。多级解压与包内浏览位于 `src/nested.rs`。
+
 拖出逻辑位于 src/drag_out.rs，包内文件选择与手势处理位于 ui/app.js。离线测试覆盖 Windows 文件夹多选拖放、同名文件和加密包。
 
 分卷定位与原包删除见 src/volumes.rs。测试样本 tests/split.part01.rar 和 tests/split.part02.rar 是本项目生成的双卷测试文件。更新右键命令时也要重新部署 glasszip_shell.dll，请勿跳过此 DLL。
@@ -39,7 +41,7 @@ cargo test --workspace --release --locked
 .\release.ps1 -InstallerOnly -InnoCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ~~~
 
-输出文件为 `dist\GlassZip-0.7.1-Setup-x64.exe`。安装程序会清理旧版 GlassZip 的自启项。首次安装或升级时，请从安装向导选择菜单集成，避免将系统菜单注册到临时构建目录。
+输出文件为 `dist\GlassZip-0.8.0-Setup-x64.exe`。安装程序会清理旧版 GlassZip 的自启项。首次安装或升级时，请从安装向导选择菜单集成，避免将系统菜单注册到临时构建目录。
 
 ## 可选工具
 
