@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">GlassZip</h1>
 <p align="center">
-  用 Rust 编写的 Windows 11 压缩包管理器。浏览包内文件，按空格预览，把需要的内容直接拖出来。
+  用 Rust 编写的 Windows 11 压缩包管理器。拥有可自定义的实时玻璃渲染界面，支持 ZIP、7Z、RAR 等常见格式及 ZSTD 压缩，集成智能解压、文件预览，轻量、美观。
 </p>
 <p align="center">
   <strong>简体中文</strong> · <a href="./README.en.md">English</a>
