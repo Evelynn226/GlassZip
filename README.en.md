@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">GlassZip</h1>
 <p align="center">
-  A Windows 11 archive manager written in Rust. Browse an archive, press Space to preview a file, and drag out just what you need.
+  A Windows 11 archive manager written in Rust. Featuring a customizable, real-time glass rendering interface.<br>Supports common formats such as ZIP, 7Z, and RAR, as well as ZSTD compression. Includes intelligent extraction and file preview, while remaining lightweight and visually appealing.
 </p>
 <p align="center">
   <a href="./README.md">简体中文</a> · <strong>English</strong>
