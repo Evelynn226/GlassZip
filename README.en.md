@@ -178,4 +178,4 @@ Building the installer also requires `MakeAppx.exe` from the Windows SDK and Inn
 
 [Releases](https://github.com/Evelynn226/GlassZip/releases) · [Report an issue](https://github.com/Evelynn226/GlassZip/issues) · [Third-party notices](./THIRD-PARTY-NOTICES.txt)
 
-<sub>Screenshots show GlassZip v0.8.0 running over original backgrounds with sample illustrations. The pointer was removed. The glass effect varies with desktop content and settings.</sub>
+<sub>These high-resolution previews use the GlassZip v0.8.0 interface and the rf-glass offscreen renderer, with original backgrounds and sample illustrations. The glass effect varies with your desktop and settings.</sub>
