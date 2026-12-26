@@ -9,7 +9,6 @@
   <strong>简体中文</strong> · <a href="./README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="https://github.com/Evelynn226/GlassZip/releases/tag/0.8.0"><strong>下载 v0.8.0</strong></a> ·
   <a href="#智能解压">智能解压</a> ·
   <a href="#支持格式">支持格式</a> ·
   <a href="#玻璃效果">玻璃效果</a> ·
