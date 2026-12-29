@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">GlassZip</h1>
 <p align="center">
-  用 Rust 编写的 Windows 11 压缩包管理器。拥有可自定义的实时玻璃渲染界面<br>支持 ZIP、7Z、RAR 等常见格式及 ZSTD 压缩，集成智能解压、文件预览，轻量、美观
+  用 <strong>Rust + GPUI</strong> 编写的 Windows 11 压缩包管理器。拥有可自定义的实时玻璃渲染界面<br>支持 ZIP、7Z、RAR 等常见格式及 ZSTD 压缩，集成智能解压、文件预览，轻量、美观
 </p>
 <p align="center">
   <strong>简体中文</strong> · <a href="./README.en.md">English</a>
@@ -25,7 +25,9 @@
 
 ## 安装
 
-1. 在 **Windows 11 x64** 上运行GlassZip-Setup-x64.exe，选择安装位置。程序自带压缩引擎，界面需要 [WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/)。
+**从 v1.0.0 开始，GlassZip 的整个界面都由 [GPUI](https://github.com/gelenmedya/rf-gpui) 原生绘制。** 从浏览压缩包、按空格预览图片，到右键解压时出现的玻璃进度窗，都不再依赖 WebView2。
+
+1. 在 **Windows 11 x64** 上运行 `GlassZip-1.0.0-Setup-x64.exe`，选择安装位置。程序自带压缩引擎。
 2. 按需勾选经典右键菜单或 Windows 11 新版菜单。新版菜单使用未签名的本地扩展包，注册时需要确认管理员提示。
 3. 想双击打开压缩包，在 **设置 → 系统集成 → 设置默认应用** 中为所需格式选择 GlassZip。
 
@@ -41,6 +43,7 @@
 - **按图找文件。** 网格视图用缩略图展示图片，按住 `Ctrl` 滚动滚轮可调节大小。列表视图便于比较大小、压缩方式和修改时间。在设置中可以固定默认视图，也可以记住上次选择。
 - **在当前目录里搜索。** 输入文件名的一部分，搜索范围包括子目录。选中一项按空格预览，用 `←` 和 `→` 切换可预览的文件。
 - **一次拖出多个项目。** 从空白处按住左键框选，拖到边缘可继续滚动。把选中的文件或文件夹拖到资源管理器，原包保持不变。
+- **隐藏最近打开。** 在设置中关闭「显示并记录最近打开的压缩包」，首页就会隐藏这一栏并暂停记录。重新开启后，之前的记录还在。
 
 ### 压缩包里的压缩包
 
@@ -94,7 +97,7 @@
 
 **给别人发文件时**，优先选择 ZIP + Deflate，兼容性更好。选择 Zstandard 时，请确认接收方的解压工具支持该算法。RAR 仅支持读取和解压。
 
-在 **设置 → 组件更新** 中可以检查上游稳定版。两个独立压缩引擎支持在应用内更新，ZIP 读写库及其 Zstandard 组件随 GlassZip 更新。
+在 **设置 → 软件更新** 中可以检查 GlassZip 的[最新正式版](https://github.com/Evelynn226/GlassZip/releases/latest)。自动检查默认开启。打开主窗口时，如果距上次成功检查已满 24 小时，GlassZip 就会在后台检查更新。发现新版后，点击「前往发布页」即可查看并下载。压缩组件随 GlassZip 一起更新。
 
 ## 密码管理器
 
@@ -105,7 +108,7 @@
 
 ## 玻璃效果
 
-在 **设置** 中选择浅色、深色或跟随系统。窗口背后的桌面颜色会随窗口移动而变化。字体和字号可以单独调整，关闭玻璃效果后仍然有效。
+在 **设置** 中选择浅色、深色或跟随系统。窗口背后的桌面颜色会随窗口移动而变化。字体和字号可以单独调整，关闭玻璃效果后仍然有效。点击字体框，输入字体名称即可筛选，用 `↑` 和 `↓` 选择，按 `Enter` 确认。
 
 <p align="center">
   <img src="docs/images/appearance.webp" width="100%" alt="浅色主题的设置面板，展示玻璃效果滑块、字体、字号和默认视图">
@@ -118,7 +121,7 @@
 | 突出边缘折射 | 提高折射度，再用染色强度和色调调整颜色 |
 | 复现页首主图 | 深色，磨砂度 35%，折射度 75%，饱和度 74%，染色强度 37%，色调 214°，底色浓度 37% |
 
-玻璃效果由 [rf-glass](https://github.com/gelenmedya/rustyfiles/tree/b4c8f759d0224470543a39e00e73caa3fb33f45c/crates/rf-glass) 在本机渲染。部分系统的截图或录屏可能不显示窗口，可暂时关闭玻璃效果。无法捕获背景时，程序会切换到纯色背景。
+玻璃效果由 [rf-glass](https://github.com/gelenmedya/rustyfiles/tree/63fc05072b71a05a74ba8441cfd3857201500262/crates/rf-glass) 在本机渲染。部分系统的截图或录屏可能不显示窗口，可暂时关闭玻璃效果。无法捕获背景时，程序会切换到纯色背景。
 
 ## 快捷键
 
@@ -167,7 +170,7 @@
 - [GlassNote](https://github.com/Evelynn226/GlassNote) 文本代码编辑器
 ## 从源码构建
 
-准备 Windows 11 x64、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。首次构建需要联网获取 `Cargo.lock` 锁定的依赖。
+准备 Windows 11 x64、Rust stable MSVC、Visual Studio C++ 构建工具和 Windows SDK。首次构建需要联网获取 `Cargo.lock` 锁定的依赖。
 
 ```powershell
 cargo build --workspace --release --locked

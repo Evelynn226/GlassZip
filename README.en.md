@@ -3,13 +3,12 @@
 </p>
 <h1 align="center">GlassZip</h1>
 <p align="center">
-  A Windows 11 archive manager written in Rust. Featuring a customizable, real-time glass rendering interface.<br>Supports common formats such as ZIP, 7Z, and RAR, as well as ZSTD compression. Includes intelligent extraction and file preview, while remaining lightweight and visually appealing.
+  A lightweight Windows 11 archive manager built with <strong>Rust + GPUI</strong> and a customizable glass interface.<br>Browse ZIP, 7Z, RAR and more. Preview files, compress with Zstandard (ZSTD) and unpack with Smart Extract.
 </p>
 <p align="center">
   <a href="./README.md">简体中文</a> · <strong>English</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/Evelynn226/GlassZip/releases/tag/0.8.0"><strong>Download v0.8.0</strong></a> ·
   <a href="#smart-extract">Smart Extract</a> ·
   <a href="#supported-formats">Formats</a> ·
   <a href="#glass-effects">Glass effects</a> ·
@@ -23,19 +22,15 @@
 
 Say you only want the purple moonlit landscape in the screenshot. Open `山海图集.zip`, select the thumbnail labeled **03 月夜.jpg**, and press **Space** for a larger view. Press Space again to return to the grid, then drag the image to your desktop. If the image is inside another ZIP, double-click that ZIP to look inside.
 
-## Why GlassZip
-
-When someone sends you a collection of photos or design files, you often need to see what's inside before deciding what to keep. Extracting everything to find one image quickly fills your Downloads folder with temporary copies.
-
-GlassZip lets you browse images, read documents and search for files in one window. When you do want the whole archive, you can extract it from File Explorer. Closing the window exits the app. GlassZip doesn't run at sign-in or stay in the system tray.
+> If you like the Glass projects, please give GlassZip a star in the top right. Thank you! 🙏
 
 ## Installation
 
-1. On **Windows 11 x64**, run [GlassZip-0.8.0-Setup-x64.exe](https://github.com/Evelynn226/GlassZip/releases/download/0.8.0/GlassZip-0.8.0-Setup-x64.exe) and choose an installation folder. GlassZip includes its compression engines. The interface requires the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+**As of v1.0.0, [GPUI](https://github.com/gelenmedya/rf-gpui) renders the entire GlassZip interface natively.** From the archive browser and file previews to the glass progress window in Smart Extract, everything runs without WebView2.
+
+1. On **Windows 11 x64**, run `GlassZip-1.0.0-Setup-x64.exe` and choose an installation folder. GlassZip includes its compression engines.
 2. Choose the classic context menu, the Windows 11 menu, or both. The Windows 11 extension is an unsigned local package. Windows asks for administrator approval to register it.
 3. To open archives by double-clicking, go to **Settings → System integration → Set default apps** (设置 → 系统集成 → 设置默认应用) and select GlassZip for the file types you want.
-
-The v0.8.0 interface is in Simplified Chinese. This guide includes the Chinese labels for key commands.
 
 <details>
 <summary>Register or remove the context menu after installation</summary>
@@ -49,6 +44,7 @@ Run `Install-Menu.cmd` from the installation folder to register the menu. Run `R
 - **Find a photo by sight.** In Grid view, hold `Ctrl` and scroll to resize thumbnails. Switch to List view to compare file sizes, compression methods and modification dates. Under Default view (默认视图), choose List, Grid or the last view you used.
 - **Search the current folder.** Type part of a filename to search the folder and its subfolders. Select a file and press Space to preview it. Use `←` and `→` to move between supported files.
 - **Drag out several items at once.** Start dragging on empty space to draw a selection box. Drag to the edge to keep scrolling. Drop the selected files or folders into File Explorer to copy them without changing the archive.
+- **Hide recent archives.** Turn off **Show and record recent archives** (显示并记录最近打开的压缩包) in Settings to hide the Recent section on the home screen and pause recording. Your earlier entries reappear when you turn it back on.
 
 ### Archives inside archives
 
@@ -102,7 +98,7 @@ Starting Smart Extract from File Explorer opens a small progress window. Press `
 
 **For sharing files**, ZIP with Deflate offers broad compatibility. If you use Zstandard, check that the recipient's extraction tool supports it. GlassZip can browse and extract RAR files but cannot create them.
 
-Open **Settings → Component updates** (设置 → 组件更新) to check for stable releases. Both standalone archive engines can be updated in the app. The ZIP library and its Zstandard component ship with GlassZip updates.
+Open **Settings → Software updates** (设置 → 软件更新) to check for a [stable GlassZip release](https://github.com/Evelynn226/GlassZip/releases/latest). Automatic checks are on by default. When the main window opens, GlassZip queries GitHub in the background if at least 24 hours have passed since the last successful check. If a newer version is available, click **Open release page** (前往发布页) to view it in your browser. Archive engines ship with the installer.
 
 ## Password manager
 
@@ -113,7 +109,7 @@ Open **Settings → Password manager** (设置 → 密码管理器) to add, edit
 
 ## Glass effects
 
-Choose Light, Dark or System in **Settings** (设置). As you move the window, the glass reflects the colors of the desktop behind it. You can adjust the font and text size even with glass effects turned off.
+Choose Light, Dark or System in **Settings** (设置). As you move the window, the glass reflects the colors of the desktop behind it. You can adjust the font and text size even with glass effects turned off. Click the font field and type a name to filter the list. Use `↑` and `↓` to select a font and press `Enter` to apply it.
 
 <p align="center">
   <img src="docs/images/appearance.webp" width="100%" alt="GlassZip in light mode with sliders for the glass effect, font and size controls, and the default view selector">
@@ -126,7 +122,7 @@ Choose Light, Dark or System in **Settings** (设置). As you move the window, t
 | Make the edges bend light more visibly | Increase refraction (折射度), then adjust tint strength (染色强度) and hue (色调) |
 | Match the opening screenshot | Dark mode, 35% frost, 75% refraction, 74% saturation, 37% tint strength, 214° hue and 37% background opacity |
 
-[rf-glass](https://github.com/gelenmedya/rustyfiles/tree/b4c8f759d0224470543a39e00e73caa3fb33f45c/crates/rf-glass) renders the glass locally. On some systems, the window may be missing from screenshots or screen recordings. Temporarily turn off glass effects if this happens. GlassZip uses a solid background when desktop capture is unavailable.
+[rf-glass](https://github.com/gelenmedya/rustyfiles/tree/63fc05072b71a05a74ba8441cfd3857201500262/crates/rf-glass) renders the glass locally. On some systems, the window may be missing from screenshots or screen recordings. Temporarily turn off glass effects if this happens. GlassZip uses a solid background when desktop capture is unavailable.
 
 ## Keyboard shortcuts
 
@@ -156,13 +152,35 @@ Open PowerShell in the installation folder and replace the sample paths with you
 
 </details>
 
-## Related projects
+## Why I started the Glass projects
 
-[GlassImage](https://github.com/Evelynn226/GlassImage) for photos · [GlassReader](https://github.com/Evelynn226/GlassReader) for documents · [GlassNote](https://github.com/Evelynn226/GlassNote) for text editing · [GlassClip](https://github.com/Evelynn226/GlassClip) for clipboard history · [GlassPulse](https://github.com/Evelynn226/GlassPulse) for performance monitoring
+> Take image viewers, for example. I could never find one I was truly happy with.
+>
+> Open-source viewers often fall short on newer image formats like AVIF and JXL, especially when it comes to displaying HDR images correctly. Some also have awkward controls, uneven animations or cluttered interfaces full of features I rarely use.
+>
+> Some commercial viewers handle HDR well, but I find it hard to accept their closed ecosystems and pricing models.
+>
+> So I decided to try rebuilding the apps I use most, from scratch, in Rust.
+>
+> My approach is simple. I keep the features I rely on every day so I can spend more time on performance, interaction, visual design and the little details.
+>
+> I want these apps to feel simple, fluid and beautiful.
+>
+> Less clutter. More of the little things that feel just right.
+
+## 🎉 Lightweight apps I’m rebuilding in Rust (work in progress)
+
+- 🌟 [GlassImage](https://github.com/Evelynn226/GlassImage) — All-purpose image viewer
+- 🌟 [GlassReader](https://github.com/Evelynn226/GlassReader) — PDF, Markdown and EPUB reader
+- 🌟 [GlassPlayer](https://github.com/Evelynn226/GlassPlayer) — Modern video player
+- [GlassClip](https://github.com/Evelynn226/GlassClip) — Clipboard manager
+- [GlassZip](https://github.com/Evelynn226/GlassZip) — Archive manager
+- [GlassPulse](https://github.com/Evelynn226/GlassPulse) — Floating performance monitor
+- [GlassNote](https://github.com/Evelynn226/GlassNote) — Text and code editor
 
 ## Build from source
 
-Use Windows 11 x64, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK and WebView2. The first build needs an internet connection to fetch the dependencies pinned in `Cargo.lock`.
+Use Windows 11 x64, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK. The first build needs an internet connection to fetch the dependencies pinned in `Cargo.lock`.
 
 ```powershell
 cargo build --workspace --release --locked
@@ -178,4 +196,4 @@ Building the installer also requires `MakeAppx.exe` from the Windows SDK and Inn
 
 [Releases](https://github.com/Evelynn226/GlassZip/releases) · [Report an issue](https://github.com/Evelynn226/GlassZip/issues) · [Third-party notices](./THIRD-PARTY-NOTICES.txt)
 
-<sub>These high-resolution previews use the GlassZip v0.8.0 interface and the rf-glass offscreen renderer, with original backgrounds and sample illustrations. The glass effect varies with your desktop and settings.</sub>
+The showcase images were created using the GlassZip v0.8.0 interface code and the rf-glass offscreen renderer. The backgrounds and sample illustrations are original artwork. The glass effect varies with your desktop and settings.</sub>
