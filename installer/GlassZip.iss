@@ -51,7 +51,11 @@ Source: "..\dist\Install-Menu.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\Install-Menu.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\Remove-Menu.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\assets\app.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\dist\docs\images\GlassZip-showcase.jpg"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\dist\docs\images\appearance.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\dist\docs\images\smart.webp"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 Source: "..\dist\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\engine\7z.*"; DestDir: "{app}\engine"; Flags: ignoreversion
 Source: "..\dist\engine\*.txt"; DestDir: "{app}\engine"; Flags: ignoreversion

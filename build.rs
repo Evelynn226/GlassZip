@@ -22,28 +22,6 @@ fn main() {
             }
         }
     }
-    println!("cargo:rerun-if-changed=Cargo.lock");
-    let lock = std::fs::read_to_string("Cargo.lock").unwrap();
-    for (name, var) in [("zip", "ZIP_VERSION"), ("zstd-sys", "ZSTD_VERSION")] {
-        let prefix = format!("name = \"{name}\"\nversion = \"");
-        let version = lock
-            .replace("\r\n", "\n")
-            .split_once(&prefix)
-            .unwrap()
-            .1
-            .split('"')
-            .next()
-            .unwrap()
-            .to_owned();
-        println!(
-            "cargo:rustc-env={var}={}",
-            version
-                .rsplit('+')
-                .next()
-                .unwrap()
-                .trim_start_matches("zstd.")
-        );
-    }
     println!("cargo:rerun-if-changed=assets/formats");
     println!("cargo:rerun-if-changed=src/formats.rs");
     let mut res = winresource::WindowsResource::new();

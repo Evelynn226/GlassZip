@@ -7,11 +7,14 @@ try {
     cargo build --workspace --release --locked
     if ($LASTEXITCODE) {throw 'Rust build failed.'}
     & ./package-menu.ps1
-    $files = @('Install-Menu.cmd','Remove-Menu.cmd','Install-Menu.ps1','README.md','THIRD-PARTY-NOTICES.txt')
+    $files = @('Install-Menu.cmd','Remove-Menu.cmd','Install-Menu.ps1','README.md','README.en.md','THIRD-PARTY-NOTICES.txt')
     Copy-Item -LiteralPath $files -Destination 'dist' -Force
-    New-Item -ItemType Directory -Force -Path 'dist/docs/images' | Out-Null
-    Copy-Item -LiteralPath 'docs/images/GlassZip-showcase.jpg' -Destination 'dist/docs/images' -Force
-    $files += 'docs/images/GlassZip-showcase.jpg'
+    foreach ($asset in 'assets/app.png','docs/images/GlassZip-showcase.jpg','docs/images/appearance.webp','docs/images/smart.webp') {
+        $dest = Join-Path 'dist' $asset
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+        Copy-Item -LiteralPath $asset -Destination $dest -Force
+        $files += $asset
+    }
     foreach ($bin in 'GlassZip.exe','glasszip_icons.dll','glasszip_shell.dll') {
         $dest = Join-Path 'dist' $bin
         if ($KeepMenuDll -and $bin -in 'glasszip_shell.dll','glasszip_icons.dll' -and (Test-Path -LiteralPath $dest)) { continue }

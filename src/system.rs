@@ -16,12 +16,6 @@ const ID: &str = "GlassZip.Archive";
 fn hkcu() -> RegKey {
     RegKey::predef(HKEY_CURRENT_USER)
 }
-pub fn web_cache() -> Result<PathBuf> {
-    Ok(
-        PathBuf::from(env::var_os("LOCALAPPDATA").context("未找到本地应用目录")?)
-            .join("GlassZip/WebView"),
-    )
-}
 // A packaged Shell invocation has a redirected LocalAppData. Keep small
 // preference files in one shared per-user directory across both launch paths.
 pub fn data() -> Result<PathBuf> {
@@ -47,31 +41,6 @@ pub fn dark() -> bool {
         .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
         .unwrap_or(1)
         == 0
-}
-pub fn fonts() -> Vec<String> {
-    let mut list = vec![
-        "Microsoft YaHei UI".to_string(),
-        "Microsoft YaHei".into(),
-        "Segoe UI".into(),
-        "SimSun".into(),
-        "KaiTi".into(),
-    ];
-    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
-        if let Ok(key) =
-            RegKey::predef(root).open_subkey(r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
-        {
-            for (name, _) in key.enum_values().flatten() {
-                for family in name.split(" (").next().unwrap_or("").split(" & ") {
-                    if !family.is_empty() {
-                        list.push(family.to_owned())
-                    }
-                }
-            }
-        }
-    }
-    list.sort();
-    list.dedup();
-    list
 }
 fn exe() -> Result<String> {
     Ok(format!("\"{}\"", env::current_exe()?.display()))

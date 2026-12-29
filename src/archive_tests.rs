@@ -228,8 +228,7 @@ fn thumbnails_encrypted_and_plain() -> Result<()> {
         image::RgbImage::new(1200, 600).save(pack.inputs[0].join("横幅.png"))?;
         let j = job(pass);
         let file = j.pack(&pack)?;
-        let png = STANDARD.decode(j.thumbnail(&file, "相册 文档/横幅.png")?)?;
-        let image = image::load_from_memory(&png)?;
+        let image = j.thumbnail(&file, "相册 文档/横幅.png")?;
         assert_eq!((image.width(), image.height()), (384, 192));
         assert_eq!(j.text_preview(&file, "相册 文档/你好.txt")?.0, "Hello!");
         let root = j.extract(&file, None, &[])?;
@@ -239,13 +238,12 @@ fn thumbnails_encrypted_and_plain() -> Result<()> {
 }
 
 #[test]
-fn html_has_embedded_formats() {
-    let html = crate::html();
-    assert!(!html.contains("FORMAT_ICONS"));
-    assert!(html.contains(concat!("v", env!("CARGO_PKG_VERSION"))));
-    assert!(html.contains("id=\"viewGrid\""));
-    for ext in EXT {
-        assert!(html.contains(&format!(r#""{ext}":"iVBOR"#)));
+fn embedded_native_format_icons() {
+    let icons: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/format_icons.rs"));
+    assert_eq!(icons.len(), EXT.len());
+    for &(key, data) in icons {
+        assert!(EXT.contains(&key));
+        assert!(crate::picture(image::load_from_memory(data).unwrap()).is_ok());
     }
 }
 #[test]

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use base64::{Engine, engine::general_purpose::STANDARD};
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, HashSet},
@@ -390,13 +390,13 @@ impl Job<'_> {
         }
         crate::document::decode(&bytes)
     }
-    pub fn preview(&self, file: &Path, item: &str) -> Result<(String, u32, u32)> {
+    pub fn preview(&self, file: &Path, item: &str) -> Result<(image::DynamicImage, u32, u32)> {
         self.image(file, item, 2304)
     }
-    pub fn thumbnail(&self, file: &Path, item: &str) -> Result<String> {
+    pub fn thumbnail(&self, file: &Path, item: &str) -> Result<image::DynamicImage> {
         Ok(self.image(file, item, 384)?.0)
     }
-    fn image(&self, file: &Path, item: &str, edge: u32) -> Result<(String, u32, u32)> {
+    fn image(&self, file: &Path, item: &str, edge: u32) -> Result<(image::DynamicImage, u32, u32)> {
         let bytes = self.read_item(file, item)?;
         ensure!(!self.stop.load(Ordering::Relaxed), "操作已取消");
         let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
@@ -410,9 +410,7 @@ impl Job<'_> {
         if w.max(h) > edge {
             img = img.thumbnail(edge, edge);
         }
-        let mut buf = Cursor::new(Vec::new());
-        img.write_to(&mut buf, image::ImageFormat::Png)?;
-        Ok((STANDARD.encode(buf.into_inner()), w, h))
+        Ok((img, w, h))
     }
     pub fn smart_command(&self, file: &Path, delete: bool) -> Result<PathBuf> {
         ensure!(!file.as_os_str().is_empty(), "未指定压缩包");
